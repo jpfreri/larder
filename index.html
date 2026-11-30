@@ -567,7 +567,6 @@ dialog{border:0;border-radius:28px}
     <div class="scanbox" id="scanBox" hidden><video id="scanVideo" playsinline muted></video><div class="scanline" aria-hidden="true"></div></div>
     <div class="row" style="gap:8px">
       <button type="button" class="btn primary" id="camBtn">📷 Use camera</button>
-      <label class="btn" style="cursor:pointer">🖼️ Scan a photo<input type="file" id="scanFile" accept="image/*" capture="environment" hidden></label>
     </div>
     <p class="hint" id="scanStatus" style="margin:0">Point your camera at the barcode or QR code on the package. Hold it steady and close enough to fill the box.</p>
     <form class="row" id="codeForm" style="gap:8px;flex-wrap:nowrap">
@@ -1516,7 +1515,7 @@ function gotCode(text){ const code=codeFromText(text);
   stopCamera(); $("#codeIn").value=code; lookupCode(code); return true }
 $("#camBtn").addEventListener("click",async()=>{
   if(scanStop){ stopCamera(); return }
-  if(!navigator.mediaDevices?.getUserMedia){ scanSay("This browser can't use the camera here. Type the number or scan a photo instead."); return }
+  if(!navigator.mediaDevices?.getUserMedia){ scanSay("This browser can't use the camera here. Type the barcode number instead."); return }
   const video=$("#scanVideo"); $("#scanBox").hidden=false; $("#camBtn").textContent="⏹ Stop camera"; scanSay("Starting the camera…");
   try{
     const det=await nativeDetector();
@@ -1531,17 +1530,7 @@ $("#camBtn").addEventListener("click",async()=>{
       scanSay("Looking for a barcode…");
       await reader.decodeFromConstraints({video:{facingMode:"environment",width:{ideal:1280}}},video,(res)=>{ if(res) gotCode(res.getText()) });
     }
-  }catch(e){ stopCamera(); scanSay(e?.name==="NotAllowedError"?"Camera access was blocked. Allow the camera in your browser's address bar, or type the number instead.":e?.name==="NotFoundError"?"No camera found. Type the number or scan a photo instead.":"Couldn't start the camera: "+(e?.message||e)) }
-});
-$("#scanFile").addEventListener("change",async e=>{
-  const file=e.target.files?.[0]; e.target.value=""; if(!file) return; scanSay("Reading the photo…");
-  try{
-    const det=await nativeDetector(); let text=null;
-    if(det){ const r=await det.detect(await createImageBitmap(file)); text=r[0]?.rawValue||null }
-    if(!text){ const Z=await loadZXing(); const url=URL.createObjectURL(file);
-      try{ text=(await new Z.BrowserMultiFormatReader().decodeFromImageUrl(url)).getText() }catch(err){} finally{ URL.revokeObjectURL(url) } }
-    if(text) gotCode(text); else scanSay("No barcode found in that photo. Try a sharper, closer photo, or type the number.");
-  }catch(err){ scanSay("Couldn't read that photo: "+(err?.message||err)) }
+  }catch(e){ stopCamera(); scanSay(e?.name==="NotAllowedError"?"Camera access was blocked. Allow the camera in your browser's address bar, or type the number instead.":e?.name==="NotFoundError"?"No camera found. Type the barcode number instead.":"Couldn't start the camera: "+(e?.message||e)) }
 });
 $("#codeForm").addEventListener("submit",e=>{e.preventDefault(); const c=codeFromText($("#codeIn").value.replace(/[\s-]/g,"")); if(c) lookupCode(c); else scanSay("A barcode is the 8 to 14 digit number under the bars.")});
 const numOr=(v,d=null)=>{const n=Number(v);return Number.isFinite(n)?n:d};
