@@ -1,0 +1,5 @@
+node_modules/
+.env
+# Share the mock inventory (data/larder.json) but not local backups or temp files
+data/backups/
+data/*.tmp

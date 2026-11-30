@@ -1,0 +1,19 @@
+{
+  "name": "larder",
+  "version": "1.0.0",
+  "description": "Pantry, fridge and freezer inventory with recipe ideas, calorie counting and water tracking.",
+  "type": "module",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node --env-file-if-exists=.env server.js"
+  },
+  "engines": {
+    "node": ">=22.9"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0",
+    "express": "^5.1.0",
+    "zod": "^4.1.0"
+  }
+}
