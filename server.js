@@ -133,7 +133,22 @@ async function exists(file) {
   catch { return false; }
 }
 
-export async function createApp(dataDir = path.join(here, "data")) {
+const ReceiptItem = z.object({
+  name: z.string().trim().min(1),
+  quantity: z.number().positive(),
+  unit: z.string().trim().min(1),
+  storage: z.enum(["fridge", "pantry", "freezer"]),
+  estimatedUseByDays: z.number().int().nonnegative(),
+  calories: z.number().nonnegative(),
+});
+const ReceiptList = z.array(ReceiptItem);
+const NON_FOOD_LINE = /^(plastic bag|bags?|sales tax|tax|vat|subtotal|grand total|total|amount due|change|discount|bottle deposit|fee|fees)$/i;
+
+function isNonFoodLine(name) {
+  return NON_FOOD_LINE.test(String(name || "").trim());
+}
+
+export async function createApp(dataDir = path.join(here, "data"), options = {}) {
   const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || "LarderA").trim().toLowerCase();
   const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "LarderAdmin!1";
   const TEST_USERNAME = (process.env.TEST_USERNAME || "TestU").trim().toLowerCase();
@@ -374,7 +389,7 @@ export async function createApp(dataDir = path.join(here, "data")) {
   await seedTestUser();
 
   const app = express();
-  app.use(express.json({ limit: "1mb" }));
+  app.use(express.json({ limit: "8mb" }));
 
   app.get("/", (req, res) => res.sendFile(path.join(here, "index.html")));
   app.get("/index.html", (req, res) => res.sendFile(path.join(here, "index.html")));
@@ -645,6 +660,40 @@ export async function createApp(dataDir = path.join(here, "data")) {
       }
       console.error(err);
       res.status(500).json({ code: "error", error: "Something went wrong on the server." });
+    }
+  });
+
+  app.post("/api/receipt", async (req, res) => {
+    const image = typeof req.body?.image === "string" ? req.body.image.trim() : "";
+    const mediaType = typeof req.body?.mediaType === "string" ? req.body.mediaType : "image/jpeg";
+    if (!image || !/^image\/(jpeg|png|webp|gif)$/.test(mediaType)) {
+      return res.status(400).json({ error: "That photo couldn't be read." });
+    }
+    if (!process.env.ANTHROPIC_API_KEY && !options.chef) {
+      return res.status(503).json({ error: "Add ANTHROPIC_API_KEY to the .env file and restart the server." });
+    }
+    try {
+      const client = options.chef || getClient();
+      const response = await client.beta.messages.parse({
+        model: MODEL,
+        max_tokens: 4000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        output_config: { format: betaZodOutputFormat(z.object({ items: ReceiptList })) },
+        messages: [{
+          role: "user",
+          content: [
+            { type: "image", source: { type: "base64", media_type: mediaType, data: image } },
+            { type: "text", text: "Read this grocery receipt. Return JSON {\"items\":[{\"name\":string,\"quantity\":number,\"unit\":string,\"storage\":\"fridge\"|\"pantry\"|\"freezer\",\"estimatedUseByDays\":number,\"calories\":number}]}. quantity is the amount bought, unit is a US kitchen unit, storage is where it belongs, estimatedUseByDays is a whole number, calories is the total for that line. Skip non-food lines such as bags, tax, and totals." },
+          ],
+        }],
+      });
+      const check = ReceiptList.safeParse(response?.parsed_output?.items);
+      if (!check.success) return res.status(502).json({ error: "That photo couldn't be read." });
+      res.json({ items: check.data.filter((row) => !isNonFoodLine(row.name)) });
+    } catch (err) {
+      console.error("Receipt read failed", err.message);
+      res.status(502).json({ error: "That photo couldn't be read." });
     }
   });
 

@@ -378,6 +378,8 @@ main .wrap {
 .twocol { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; }
 @media (max-width: 860px) { .twocol { grid-template-columns: minmax(0, 1fr); } }
 
+.receipt-row { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: end; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.receipt-row .grid2 { flex: 1; }
 .expiry-banner { display: grid; gap: 8px; }
 .expiry-banner ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
 .expiry-banner li.expired { color: var(--bad); font-weight: 700; }
@@ -1789,11 +1791,28 @@ table.log td.r, table.log th.r { text-align: right; }
     </div>
     <p class="hint" id="fExpHint" style="margin:0"></p>
     <p class="hint" id="fTotal" style="margin:0"></p>
+    <div class="row">
+      <button type="button" class="btn" id="receiptBtn">Scan receipt</button>
+      <input type="file" id="receiptFile" accept="image/*" capture="environment" hidden>
+    </div>
     <div class="row" style="justify-content:flex-end">
       <button type="button" class="btn ghost" id="fDelete" hidden>Delete</button>
       <span style="flex:1"></span>
       <button type="button" class="btn" id="fCancel">Cancel</button>
       <button type="submit" class="btn primary" id="fSave">Save</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="receiptDlg">
+  <form id="receiptForm">
+    <h2>Check this receipt</h2>
+    <p class="hint" style="margin:0">Uncheck anything you don't want. Nothing is saved until you confirm.</p>
+    <p id="receiptError" class="auth-error" hidden role="alert"></p>
+    <div id="receiptRows"></div>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn" id="receiptCancel">Cancel</button>
+      <button type="submit" class="btn primary">Add selected</button>
     </div>
   </form>
 </dialog>
@@ -2432,6 +2451,90 @@ $("#fLoc").addEventListener("change",()=>syncItemForm(false));
 $("#fExp").addEventListener("input",()=>{expAuto=false;$("#fExpHint").textContent=""});
 ["#fQty","#fUnit","#fKcal","#fPiece"].forEach(s=>$(s).addEventListener("input",()=>syncItemForm(false)));
 $("#addBtn").addEventListener("click",()=>openItem(null));
+const RECEIPT_UNITS=["oz","lb","pc","can","floz","cup","tbsp","tsp","gal","g","kg","ml","l"];
+function receiptUnit(unit){
+  const raw=String(unit||"").trim().toLowerCase();
+  const map={ounce:"oz",ounces:"oz",pound:"lb",pounds:"lb",piece:"pc",pieces:"pc","fl oz":"floz",tablespoon:"tbsp",teaspoon:"tsp",gallon:"gal"};
+  return RECEIPT_UNITS.includes(raw)?raw:(map[raw]||"pc");
+}
+function receiptKcal(qty, unit, calories){
+  const per={oz:28.3495,lb:453.592,g:1,kg:1000,ml:1,l:1000,floz:29.5735,cup:236.588,gal:3785.41,tbsp:14.787,tsp:4.929};
+  const grams=(per[unit]||0)*Number(qty);
+  if(grams>0) return {kcal100:Math.round(Number(calories)/grams*1000)/10, piece:0};
+  if(unit==="pc"&&Number(qty)>0) return {kcal100:Math.round(Number(calories)/Number(qty)*10)/10, piece:100};
+  return {kcal100:0, piece:0};
+}
+function receiptDate(days){
+  const d=new Date(); d.setDate(d.getDate()+Math.max(0,Number(days)||0)); return isoDate(d);
+}
+function showReceipt(items){
+  const rows=$("#receiptRows"); rows.replaceChildren(); formError($("#receiptError"),"");
+  items.forEach((item,i)=>{
+    const row=document.createElement("div"); row.className="receipt-row";
+    row.innerHTML=`<label><input type="checkbox" data-keep checked aria-label="Keep ${esc(item.name)}"></label>
+      <div class="grid2">
+        <label class="field"><span>Food</span><input data-name value="${esc(item.name)}"></label>
+        <label class="field"><span>Where</span><select data-storage><option value="fridge">Fridge</option><option value="pantry">Pantry</option><option value="freezer">Freezer</option></select></label>
+        <label class="field"><span>Quantity</span><input data-qty type="number" min="0" step="any" value="${Number(item.quantity)||0}"></label>
+        <label class="field"><span>Unit</span><input data-unit value="${esc(receiptUnit(item.unit))}"></label>
+        <label class="field"><span>Use within days</span><input data-days type="number" min="0" step="1" value="${Number(item.estimatedUseByDays)||0}"></label>
+        <label class="field"><span>Calories</span><input data-cal type="number" min="0" step="any" value="${Number(item.calories)||0}"></label>
+      </div>`;
+    row.querySelector("[data-storage]").value=["fridge","pantry","freezer"].includes(item.storage)?item.storage:"pantry";
+    rows.append(row);
+  });
+  $("#receiptDlg").showModal();
+}
+async function shrinkReceipt(file){
+  const url=URL.createObjectURL(file);
+  try{
+    const img=new Image();
+    await new Promise((res,rej)=>{img.onload=res;img.onerror=()=>rej(new Error("read"));img.src=url});
+    const scale=Math.min(1,1600/Math.max(img.width,img.height));
+    const canvas=document.createElement("canvas");
+    canvas.width=Math.max(1,Math.round(img.width*scale));
+    canvas.height=Math.max(1,Math.round(img.height*scale));
+    canvas.getContext("2d").drawImage(img,0,0,canvas.width,canvas.height);
+    const data=canvas.toDataURL("image/jpeg",0.8);
+    const image=data.split(",")[1];
+    if(!image) throw new Error("read");
+    return image;
+  }finally{ URL.revokeObjectURL(url) }
+}
+$("#receiptBtn").addEventListener("click",()=>$("#receiptFile").click());
+$("#receiptFile").addEventListener("change",async()=>{
+  const file=$("#receiptFile").files&&$("#receiptFile").files[0];
+  $("#receiptFile").value="";
+  if(!file) return;
+  const btn=$("#receiptBtn"); btn.disabled=true;
+  try{
+    const image=await shrinkReceipt(file);
+    const r=await authFetch("api/receipt",{method:"POST",body:JSON.stringify({image,mediaType:"image/jpeg"})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){ toast(d.error||d.message||"That photo couldn't be read."); return }
+    if(!d.items||!d.items.length){ toast("No food lines were found on that receipt."); return }
+    showReceipt(d.items);
+  }catch(e){ toast("That photo couldn't be read.") }
+  finally{ btn.disabled=false }
+});
+$("#receiptCancel").addEventListener("click",()=>$("#receiptDlg").close());
+$("#receiptForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const picked=[...$("#receiptRows").querySelectorAll(".receipt-row")].filter(row=>row.querySelector("[data-keep]").checked);
+  if(!picked.length){ formError($("#receiptError"),"Choose at least one food."); return }
+  for(const row of picked){
+    const name=row.querySelector("[data-name]").value.trim(); if(!name) continue;
+    const qty=Number(row.querySelector("[data-qty]").value)||0;
+    const unit=receiptUnit(row.querySelector("[data-unit]").value);
+    const calories=Number(row.querySelector("[data-cal]").value)||0;
+    const kcal=receiptKcal(qty, unit, calories);
+    await Store.add("items",{name,location:row.querySelector("[data-storage]").value,qty,unit,fullQty:qty,expires:receiptDate(row.querySelector("[data-days]").value),kcal100:kcal.kcal100,piece:kcal.piece,addedAt:Date.now()});
+  }
+  $("#receiptDlg").close();
+  if($("#itemDlg").open) $("#itemDlg").close();
+  toast("Added the receipt foods.");
+  renderInventory();
+});
 $("#fCancel").addEventListener("click",()=>dlg.close());
 $("#fDelete").addEventListener("click",async()=>{if(editing){await Store.remove("items",editing.id);toast("Deleted "+editing.name)}dlg.close()});
 $("#itemForm").addEventListener("submit",async e=>{

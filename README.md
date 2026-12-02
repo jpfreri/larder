@@ -4,6 +4,7 @@ Larder is a cozy kitchen inventory app. Use it to:
 
 - Log what's in your **pantry, fridge and freezer**, with quantities and **use-by dates**. A banner lists food that expires within your reminder window (3 days unless you change it). **Turn on reminders** asks the browser before it notifies you, and it checks once a day while Larder is open. On Recipes, **Use it up first** tells Chef Claude to cook the expiring food first.
 - Get recipe ideas from what you have, using built-in recipes or **Chef Claude**. Chef Claude always gives at least 3 dishes: a low-calorie one, a high-calorie one and a best-macros one.
+- **Scan receipt** on Add food. The photo is shrunk to 1600 pixels, Claude reads the food lines, and you check them before anything is saved. Bags, tax, and totals are left out.
 - Count **calories** and macros for recipes and for the foods you have.
 - Track **water intake** against a daily goal.
 
@@ -83,6 +84,7 @@ Never commit your `.env` file. It holds your API key and is already in `.gitigno
   | `DELETE /api/:list/:id` | Deletes an entry |
   | `PUT /api/prefs` | Saves preferences |
   | `POST /api/chef` | Asks Chef Claude for dishes |
+  | `POST /api/receipt` | Reads a receipt photo and returns food lines to confirm |
 
   The lists are `items`, `log`, `saved` and `water`.
 - **Chef Claude:** uses the Anthropic SDK with structured outputs (a Zod schema), so the recipes always come back in a shape the app can read. The app works out calories and macros itself, and assigns the Low calorie, High calorie and Best macros badges from those numbers.
