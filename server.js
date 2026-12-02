@@ -62,6 +62,27 @@ function emptyKitchen() {
   return { items: [], log: [], saved: [], water: [], shop: [], prefs: {} };
 }
 
+export function expiryFlag(expires, days, now = new Date()) {
+  if (!expires) return null;
+  const windowDays = Number(days);
+  const limit = Number.isFinite(windowDays) && windowDays >= 0 ? windowDays : 3;
+  const day = String(expires).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const due = new Date(day + "T00:00:00");
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diff = Math.round((due.getTime() - today.getTime()) / 864e5);
+  if (Number.isNaN(diff)) return null;
+  if (diff < 0) return "expired";
+  if (diff <= limit) return "soon";
+  return null;
+}
+
+export function flaggedItems(items, days, now = new Date()) {
+  return (Array.isArray(items) ? items : [])
+    .filter((item) => Number(item?.qty) > 0 && expiryFlag(item.expires, days, now))
+    .map((item) => ({ name: item.name, flag: expiryFlag(item.expires, days, now) }));
+}
+
 function normalizeKitchen(parsed) {
   const kitchen = emptyKitchen();
   if (!isPlainObject(parsed)) return kitchen;

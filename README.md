@@ -2,7 +2,7 @@
 
 Larder is a cozy kitchen inventory app. Use it to:
 
-- Log what's in your **pantry, fridge and freezer**, with quantities and **use-by dates**.
+- Log what's in your **pantry, fridge and freezer**, with quantities and **use-by dates**. A banner lists food that expires within your reminder window (3 days unless you change it). **Turn on reminders** asks the browser before it notifies you, and it checks once a day while Larder is open. On Recipes, **Use it up first** tells Chef Claude to cook the expiring food first.
 - Get recipe ideas from what you have, using built-in recipes or **Chef Claude**. Chef Claude always gives at least 3 dishes: a low-calorie one, a high-calorie one and a best-macros one.
 - Count **calories** and macros for recipes and for the foods you have.
 - Track **water intake** against a daily goal.

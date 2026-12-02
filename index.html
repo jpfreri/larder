@@ -378,6 +378,10 @@ main .wrap {
 .twocol { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; }
 @media (max-width: 860px) { .twocol { grid-template-columns: minmax(0, 1fr); } }
 
+.expiry-banner { display: grid; gap: 8px; }
+.expiry-banner ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.expiry-banner li.expired { color: var(--bad); font-weight: 700; }
+.expiry-banner li.soon { color: var(--warn); font-weight: 700; }
 .banner {
   font-size: 15px;
   color: var(--ink);
@@ -1558,6 +1562,14 @@ table.log td.r, table.log th.r { text-align: right; }
 
 <main><div class="wrap">
   <div id="modeBanner" class="banner">Opening your kitchen…</div>
+  <div id="expiryBanner" class="banner expiry-banner" hidden>
+    <div class="row">
+      <p id="expiryTitle" style="margin:0"></p>
+      <label class="field" style="width:120px"><span>Days ahead</span><input type="number" id="expiryDays" min="0" max="60" step="1" value="3"></label>
+      <button type="button" class="btn small" id="remindBtn">Turn on reminders</button>
+    </div>
+    <ul id="expiryList"></ul>
+  </div>
 
   <!-- INVENTORY -->
   <section id="view-inventory" data-view="inventory" hidden>
@@ -1604,6 +1616,7 @@ table.log td.r, table.log th.r { text-align: right; }
             <div style="margin-right:auto;min-width:0"><h2>Ask Chef Claude for new dishes</h2><p class="hint" style="margin:2px 0 0">Every menu has a 🥗 low calorie, a 🍔 high calorie and a 💪 best macros dish.</p></div>
             <button type="button" class="btn primary" id="aiBtn">Cook up new dishes</button>
           </div>
+          <label class="row" style="gap:8px;font-size:15px"><input type="checkbox" id="useItUp"> Use it up first</label>
           <input type="text" id="aiNote" placeholder="Tell the chef: something warm, use up the spinach, spicy…">
           <div id="aiOut" class="recipes"></div>
         </div>
@@ -2316,18 +2329,18 @@ function useByPill(d){
   if(d===null) return "";
   if(d<0) return `<span class="pill bad">Past use-by</span>`;
   if(d===0) return `<span class="pill warn">Use today</span>`;
-  if(d<=3) return `<span class="pill warn">${d===1?"1 day":d+" days"} left</span>`;
+  if(d<=prefs().expiryDays) return `<span class="pill warn">${d===1?"1 day":d+" days"} left</span>`;
   return "";
 }
 function renderInventory(){
   const items=state.items, q=norm($("#search").value);
   const live=items.filter(i=>Number(i.qty)>0);
-  const soon=live.filter(i=>{const d=dayDiff(i.expires);return d!==null&&d<=3}).sort((a,b)=>dayDiff(a.expires)-dayDiff(b.expires));
+  const soon=expiringItems();
   const kcal=live.reduce((s,i)=>s+itemKcal(i),0);
   const byLoc=l=>live.filter(i=>i.location===l).length;
   $("#invStats").innerHTML=`
    <div class="stat"><span class="label">On hand</span><b class="num">${live.length}</b><small>${byLoc("fridge")} fridge, ${byLoc("pantry")} pantry, ${byLoc("freezer")} freezer</small></div>
-   <div class="stat"><span class="label">Use soon</span><b class="num" style="color:${soon.length?"var(--warn)":"inherit"}">${soon.length}</b><small>${soon.length?esc(soon.slice(0,3).map(i=>i.name).join(", ")):"Nothing due in the next 3 days"}</small></div>
+   <div class="stat"><span class="label">Use soon</span><b class="num" style="color:${soon.length?"var(--warn)":"inherit"}">${soon.length}</b><small>${soon.length?esc(soon.slice(0,3).map(i=>i.name).join(", ")):"Nothing due in the next "+prefs().expiryDays+" days"}</small></div>
    <div class="stat"><span class="label">Calories stored</span><b class="num">${fmt(kcal)}</b><small>across everything you have</small></div>
    <div class="stat"><span class="label">Ready to cook</span><b class="num">${scoredRecipes().filter(r=>r.ready).length}</b><small>from what you have now</small></div>`;
   $("#exampleNote").hidden=!items.some(i=>i.example);
@@ -2339,8 +2352,8 @@ function renderInventory(){
     const cards=list.map(i=>{
       const d=dayDiff(i.expires), out=!(Number(i.qty)>0), f=lookupFood(i.foodKey||i.name);
       const pct=Math.max(0,Math.min(100,(Number(i.qty)||0)/(Number(i.fullQty)||Number(i.qty)||1)*100));
-      const useBy=i.expires?`<span class="useby" style="color:${d!==null&&d<0?"var(--bad)":d!==null&&d<=3?"var(--warn)":"inherit"}">Use by ${esc(prettyDate(i.expires))}</span>`:`<button type="button" class="linkish" data-act="edit" data-id="${esc(i.id)}">Add a use-by date</button>`;
-      const flag=d!==null&&d<0?" late":d!==null&&d<=3?" soon":"";
+      const useBy=i.expires?`<span class="useby" style="color:${d!==null&&d<0?"var(--bad)":d!==null&&d<=prefs().expiryDays?"var(--warn)":"inherit"}">Use by ${esc(prettyDate(i.expires))}</span>`:`<button type="button" class="linkish" data-act="edit" data-id="${esc(i.id)}">Add a use-by date</button>`;
+      const flag=d!==null&&d<0?" late":d!==null&&d<=prefs().expiryDays?" soon":"";
       return `<li class="item${out?" out":""}${flag}${i.id===lastAdded?" pop-anim":""}">
         <div class="item-icon" aria-hidden="true">${f?f.emoji:i.barcode?"🛒":"🍽️"}</div>
         <div class="item-main">
@@ -2439,7 +2452,47 @@ $("#itemForm").addEventListener("submit",async e=>{
 });
 
 /* ---------- recipes ---------- */
-function prefs(){const p=state.prefs||{};return {diet:p.diet||"any",meals:p.meals||[],cuisines:p.cuisines||[],avoid:p.avoid||"",maxKcal:Number(p.maxKcal)||0,maxMin:Number(p.maxMin)||0,servings:Number(p.servings)||2,onlyReady:!!p.onlyReady,goal:Number(p.goal)||2000,waterGoal:Number(p.waterGoal)||64}}
+function prefs(){const p=state.prefs||{};const days=Number(p.expiryDays);return {diet:p.diet||"any",meals:p.meals||[],cuisines:p.cuisines||[],avoid:p.avoid||"",maxKcal:Number(p.maxKcal)||0,maxMin:Number(p.maxMin)||0,servings:Number(p.servings)||2,onlyReady:!!p.onlyReady,goal:Number(p.goal)||2000,waterGoal:Number(p.waterGoal)||64,expiryDays:Number.isFinite(days)&&days>=0?days:3,useItUp:!!p.useItUp}}
+function expiryFlag(expires, days){
+  if(!expires) return null;
+  const limit=Number.isFinite(Number(days))&&Number(days)>=0?Number(days):3;
+  const day=String(expires).slice(0,10);
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  const due=new Date(day+"T00:00:00"), today=new Date(todayStr()+"T00:00:00");
+  const diff=Math.round((due-today)/864e5);
+  if(Number.isNaN(diff)) return null;
+  if(diff<0) return "expired";
+  if(diff<=limit) return "soon";
+  return null;
+}
+function expiringItems(){
+  const days=prefs().expiryDays;
+  return state.items.filter(i=>Number(i.qty)>0&&expiryFlag(i.expires,days)).sort((a,b)=>dayDiff(a.expires)-dayDiff(b.expires));
+}
+function renderExpiry(){
+  const box=$("#expiryBanner"), list=$("#expiryList"), title=$("#expiryTitle");
+  if(!box) return;
+  const signedOut=state.mode==="api"&&!state.user;
+  const onLogin=location.hash==="#login"||location.hash==="#register";
+  const items=signedOut||onLogin?[]:expiringItems();
+  box.hidden=!items.length;
+  if(!items.length){ list.replaceChildren(); return }
+  const days=prefs().expiryDays;
+  title.textContent=items.length+" "+(items.length===1?"item expires":"items expire")+" in the next "+days+" "+(days===1?"day":"days");
+  list.replaceChildren();
+  for(const item of items){
+    const flag=expiryFlag(item.expires, days);
+    const li=document.createElement("li");
+    li.className=flag==="expired"?"expired":"soon";
+    const left=dayDiff(item.expires);
+    li.textContent=item.name+" · "+(flag==="expired"?"expired":left===0?"today":left===1?"1 day":left+" days");
+    list.append(li);
+  }
+  const btn=$("#remindBtn");
+  const on=typeof Notification!=="undefined"&&Notification.permission==="granted";
+  btn.disabled=on; btn.textContent=on?"Reminders on":"Turn on reminders";
+  notifyExpiry(false);
+}
 function findStock(foodName){
   const n=norm(foodName);
   return state.items.filter(i=>Number(i.qty)>0&&(i.foodKey===foodName||norm(i.name)===n||lookupFood(i.name)?.name===foodName||(n.length>3&&norm(i.name).includes(n))));
@@ -2449,7 +2502,7 @@ function ingInfo(name,grams,servings){
   const stock=findStock(name), have=stock.reduce((s,i)=>s+itemGrams(i),0), need=grams*servings;
   const f=FOODS[name]||lookupFood(name);
   const kcal100=stock[0]?.kcal100||f?.kcal||0;
-  const soon=stock.some(i=>{const d=dayDiff(i.expires);return d!==null&&d>=0&&d<=3});
+  const soon=stock.some(i=>expiryFlag(i.expires,prefs().expiryDays)==="soon"||expiryFlag(i.expires,prefs().expiryDays)==="expired");
   return {status:!stock.length?"miss":have>=need*0.95?"have":"low",kcal:grams*kcal100/100,p:grams*(f?.p||0)/100,c:grams*(f?.c||0)/100,f:grams*(f?.f||0)/100,stock,soon,have,need};
 }
 function recipeDiet(r){return Math.min(...r.ing.filter(x=>!x[2]).map(([n])=>CAT_DIET[(FOODS[n]||{}).cat]??3))}
@@ -2473,7 +2526,7 @@ function filteredRecipes(){
   const p=prefs();
   return scoredRecipes().filter(r=>r.dietOk&&!r.avoided&&(!p.meals.length||p.meals.includes(r.meal))&&(!p.cuisines.length||p.cuisines.includes(r.cuisine))
     &&(!p.maxKcal||r.kcal<=p.maxKcal)&&(!p.maxMin||r.min<=p.maxMin)&&(!p.onlyReady||r.ready))
-   .sort((a,b)=>b.match-a.match||(b.usesSoon-a.usesSoon)||a.missing.length-b.missing.length||a.min-b.min);
+   .sort((a,b)=>(p.useItUp?(usesExpiringNames(b).length>0)-(usesExpiringNames(a).length>0):0)||b.match-a.match||(b.usesSoon-a.usesSoon)||a.missing.length-b.missing.length||a.min-b.min);
 }
 /* Dish pictures: an accurate emoji for every dish, plus a real, freely licensed photo from Wikimedia Commons when the browser can reach it. */
 const DISH_EMOJI=[[/quesadilla/,"🫓"],[/taco/,"🌮"],[/burrito|wrap/,"🌯"],[/omelet|frittata|scrambl/,"🍳"],[/pancake|waffle|crepe/,"🥞"],[/smoothie|shake/,"🥤"],
@@ -2548,14 +2601,26 @@ function macroBars(m){
 const ROLES={low:{label:"Low calorie",icon:"🥗"},high:{label:"High calorie",icon:"🍔"},macros:{label:"Best macros",icon:"💪"}};
 function ingName(i,mult){const a=norm(ingLine(i,mult)), n=norm(i.name), stem=n.replace(/(es|s)$/,"").split(" ").pop(); return stem.length>2&&a.includes(stem)?"":i.name}
 function ingLine(i,mult){return i.amount&&mult===1?i.amount:usAmount(i.key||i.name,i.g*mult)}
+function usesExpiringNames(r){
+  const names=[];
+  for(const ing of r.ing||[]){
+    for(const it of ing.stock||[]){
+      const flag=expiryFlag(it.expires, prefs().expiryDays);
+      if((flag==="soon"||flag==="expired")&&!names.includes(it.name)) names.push(it.name);
+    }
+  }
+  return names;
+}
 function recipeCard(r,{ai=false,saved=false,deal=false}={}){
   const ph=photoHtml(r);
   const pct=Math.round(r.match*100);
   const status=r.ready?`<span class="pill on">Ready to cook</span>`:`<span class="pill on">Missing ${r.missing.length}</span>`;
   const role=r.role&&ROLES[r.role]?`<span class="claude-badge ${r.role}">${ROLES[r.role].icon} ${ROLES[r.role].label}</span>`:"";
+  const used=prefs().useItUp?usesExpiringNames(r):[];
+  const useBadge=used.length?`<span class="pill warn">Uses: ${esc(used.join(", "))}</span>`:"";
   const ings=r.ing.map(i=>`<li class="${i.status==="miss"?"miss":i.status==="low"?"low":""}"><span><span class="amt">${esc(ingLine(i,1))}</span> ${esc(ingName(i,1))}${i.opt?' <span class="hint">(optional)</span>':""}</span></li>`).join("");
   return `<article class="rcard${deal?" deal":""}">
-    <div class="rcard-header${ph.cls}" style="${heroVars(r)}">${ph.img}<div class="chip-row">${role}${status}${r.usesSoon?'<span class="pill on">Uses food due soon</span>':""}</div><div class="rcard-header-bg" aria-hidden="true">${heroEmoji(r)}</div><div class="photo-foot">${ph.credit}<span class="photo-kcal">${fmt(r.kcal)} kcal</span></div></div>
+    <div class="rcard-header${ph.cls}" style="${heroVars(r)}">${ph.img}<div class="chip-row">${role}${status}${useBadge}${r.usesSoon?'<span class="pill on">Uses food due soon</span>':""}</div><div class="rcard-header-bg" aria-hidden="true">${heroEmoji(r)}</div><div class="photo-foot">${ph.credit}<span class="photo-kcal">${fmt(r.kcal)} kcal</span></div></div>
     <div class="rcard-body">
       <h3>${esc(r.title)}</h3>
       <div class="chip-row"><span class="icon-chip">${fmt(r.min)} min</span><span class="icon-chip">${esc(r.cuisine||"")}, ${esc(r.meal||"")}</span><span class="icon-chip kcal">${fmt(r.kcal)} cal</span>${ai?'<span class="icon-chip">Chef Claude</span>':""}</div>
@@ -2585,10 +2650,11 @@ function applyPrefsToForm(){
   if(a!==$("#pMaxKcal"))$("#pMaxKcal").value=p.maxKcal||""; if(a!==$("#pMaxMin"))$("#pMaxMin").value=p.maxMin||"";
   if(a!==$("#pServings"))$("#pServings").value=p.servings; $("#pOnlyReady").checked=p.onlyReady;
   if(a!==$("#goal"))$("#goal").value=p.goal; if(a!==$("#waterGoal"))$("#waterGoal").value=p.waterGoal;
+  if(a!==$("#expiryDays"))$("#expiryDays").value=p.expiryDays; $("#useItUp").checked=p.useItUp;
   $("#pMeal").querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",p.meals.includes(c.dataset.v)));
   $("#pCuisine").querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",p.cuisines.includes(c.dataset.v)));
 }
-let prefT; const savePref=(k,v)=>{state.prefs={...state.prefs,[k]:v};renderRecipes();renderCalories();clearTimeout(prefT);prefT=setTimeout(()=>Store.setPrefs({}),500)};
+let prefT; const savePref=(k,v)=>{state.prefs={...state.prefs,[k]:v};renderRecipes();renderCalories();renderInventory();renderExpiry();clearTimeout(prefT);prefT=setTimeout(()=>Store.setPrefs({}),500)};
 $("#pDiet").addEventListener("change",e=>savePref("diet",e.target.value));
 $("#pAvoid").addEventListener("input",e=>savePref("avoid",e.target.value));
 $("#pMaxKcal").addEventListener("input",e=>savePref("maxKcal",Number(e.target.value)||0));
@@ -2596,6 +2662,28 @@ $("#pMaxMin").addEventListener("input",e=>savePref("maxMin",Number(e.target.valu
 $("#pServings").addEventListener("input",e=>savePref("servings",Math.max(1,Math.min(12,Number(e.target.value)||1))));
 $("#pOnlyReady").addEventListener("change",e=>savePref("onlyReady",e.target.checked));
 $("#goal").addEventListener("input",e=>savePref("goal",Number(e.target.value)||2000));
+$("#expiryDays").addEventListener("change",e=>{const n=Math.max(0,Math.min(60,Number(e.target.value)));savePref("expiryDays",Number.isFinite(n)?n:3)});
+$("#useItUp").addEventListener("change",e=>savePref("useItUp",e.target.checked));
+$("#remindBtn").addEventListener("click",async()=>{
+  if(typeof Notification==="undefined"){ toast("This browser can't show reminders."); return }
+  const perm=await Notification.requestPermission();
+  if(perm!=="granted"){ toast("Reminders stay off until you allow them."); return }
+  try{ localStorage.setItem("larder.remind","1") }catch(e){}
+  toast("Reminders are on.");
+  notifyExpiry(true); renderExpiry();
+});
+function notifyExpiry(now){
+  if(!state.ready) return;
+  if(typeof Notification==="undefined"||Notification.permission!=="granted") return;
+  try{ if(localStorage.getItem("larder.remind")!=="1") return }catch(e){ return }
+  const day=todayStr();
+  try{ if(!now&&localStorage.getItem("larder.remindDay")===day) return; localStorage.setItem("larder.remindDay",day) }catch(e){}
+  const items=expiringItems(); if(!items.length) return;
+  const days=prefs().expiryDays;
+  const body=items.length+" "+(items.length===1?"item expires":"items expire")+" in the next "+days+" "+(days===1?"day":"days")+": "+items.map(i=>i.name).join(", ");
+  try{ new Notification("Larder",{body}) }catch(e){}
+}
+setInterval(()=>notifyExpiry(false),60*60*1000);
 $("#waterGoal").addEventListener("input",e=>savePref("waterGoal",Math.max(8,Number(e.target.value)||64)));
 
 /* recipe detail & cooking */
@@ -2674,9 +2762,11 @@ function assignRoles(list){
   const order={low:0,macros:1,high:2,"":3};
   return list.sort((a,b)=>order[a.role]-order[b.role]);
 }
-function chefPrompt(p,stock,note,have){
+function chefPrompt(p,stock,note,have,expiringNames){
+  const must=(expiringNames||[]).filter(Boolean);
+  const useIt=p.useItUp&&must.length?`\nUse it up first. The inventory below lists expiring foods before the rest. Every dish must use at least one of: ${must.join(", ")}.\n`:"";
   return `You are Chef Claude, a cheerful home-cooking assistant for a US kitchen. Create dishes that use mainly the food this household already has. Prefer ingredients whose use-by date is soonest. Salt, pepper, water, cooking oil spray and dried spices are always available.
-
+${useIt}
 Inventory:
 ${stock}
 
@@ -2706,12 +2796,16 @@ Reply with JSON only, shaped exactly:
 }
 $("#aiBtn").addEventListener("click",async()=>{
   if(!sampleFn)return; const p=prefs(), btn=$("#aiBtn"), note=$("#aiNote").value.trim();
-  const stock=state.items.filter(i=>Number(i.qty)>0).map(i=>{const d=dayDiff(i.expires);return `- ${i.name}: ${qtyLabel(i)} (${i.location}${d!==null?`, use by ${i.expires} (${d} days)`:""})`}).join("\n")||"(empty)";
+  const days=prefs().expiryDays;
+  let rows=state.items.filter(i=>Number(i.qty)>0);
+  if(p.useItUp) rows=rows.slice().sort((a,b)=>{const rank=i=>expiryFlag(i.expires,days)==="expired"?0:expiryFlag(i.expires,days)==="soon"?1:2;return rank(a)-rank(b)||((dayDiff(a.expires)??999)-(dayDiff(b.expires)??999))});
+  const expiringNames=rows.filter(i=>expiryFlag(i.expires,days)).map(i=>i.name);
+  const stock=rows.map(i=>{const d=dayDiff(i.expires);return `- ${i.name}: ${qtyLabel(i)} (${i.location}${d!==null?`, use by ${i.expires} (${d} days)`:""})`}).join("\n")||"(empty)";
   btn.disabled=true; btn.innerHTML='<span class="spinner"></span> Chef Claude is cooking…';
   try{
     let got=[];
     for(let attempt=0;attempt<2&&got.length<3;attempt++){
-      const res=await sampleFn.json(chefPrompt(p,stock,note,got.map(r=>r.title).join(", ")),{modelTier:"default"});
+      const res=await sampleFn.json(chefPrompt(p,stock,note,got.map(r=>r.title).join(", "),expiringNames),{modelTier:"default"});
       const list=((res&&res.recipes)||[]).map((r,i)=>({id:"ai"+Date.now()+attempt+"_"+i,title:String(r.title||"Dish"),cuisine:String(r.cuisine||""),meal:String(r.meal||""),min:Number(r.minutes)||0,emoji:String(r.emoji||"").slice(0,8),photoQuery:String(r.photo_query||"").slice(0,60),
         ing:(r.ingredients||[]).map(x=>[String(x.name||""),Number(x.grams_per_serving)||0,x.optional?1:0,Number(x.kcal_per_100g)||0,Number(x.protein_per_100g)||0,Number(x.carbs_per_100g)||0,Number(x.fat_per_100g)||0,String(x.amount||"")]).filter(x=>x[0]),
         steps:(r.steps||[]).map(String)})).filter(r=>r.ing.length);
@@ -3338,6 +3432,6 @@ function route(){
   }
 }
 window.addEventListener("hashchange",route);
-function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop()}
+function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop();renderExpiry()}
 route(); applyPrefsToForm(); renderAll(); Store.init();
 </script>
