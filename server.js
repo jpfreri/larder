@@ -88,6 +88,8 @@ function normalizeKitchen(parsed) {
   if (!isPlainObject(parsed)) return kitchen;
   for (const col of COLLECTIONS) kitchen[col] = Array.isArray(parsed[col]) ? parsed[col] : [];
   kitchen.prefs = isPlainObject(parsed.prefs) ? parsed.prefs : {};
+  kitchen.householdId = typeof parsed.householdId === "string" ? parsed.householdId : "";
+  kitchen.plan = isPlainObject(parsed.plan) ? parsed.plan : { week: "", slots: {} };
   return kitchen;
 }
 
@@ -154,6 +156,7 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
   const TEST_USERNAME = (process.env.TEST_USERNAME || "TestU").trim().toLowerCase();
   const TEST_PASSWORD = process.env.TEST_PASSWORD || "TestUser1!";
   await mkdir(path.join(dataDir, "users"), { recursive: true });
+  await mkdir(path.join(dataDir, "households"), { recursive: true });
   const accountsFile = path.join(dataDir, "accounts.json");
   const sessionsFile = path.join(dataDir, "sessions.json");
   const queues = new Map();
@@ -210,6 +213,49 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
 
   function writeKitchen(userId, kitchen) {
     return enqueue("kitchen:" + userId, () => writeJson(kitchenFile(userId), normalizeKitchen(kitchen)));
+  }
+
+  const householdsFile = path.join(dataDir, "households.json");
+  const SHARED = new Set(["items", "shop"]);
+
+  function householdKitchenFile(id) {
+    return path.join(dataDir, "households", id + ".json");
+  }
+
+  function readHouseholdKitchen(id) {
+    return readJson(householdKitchenFile(id), null).then(normalizeKitchen);
+  }
+
+  function writeHouseholdKitchen(id, kitchen) {
+    return enqueue("house:" + id, () => writeJson(householdKitchenFile(id), normalizeKitchen(kitchen)));
+  }
+
+  function withHouseholds(fn) {
+    return enqueue(householdsFile, async () => {
+      const rows = await readJson(householdsFile, []);
+      const list = Array.isArray(rows) ? rows : [];
+      const result = await fn(list);
+      await writeJson(householdsFile, list);
+      return result;
+    });
+  }
+
+  async function householdRecord(id) {
+    const list = await readJson(householdsFile, []);
+    if (!Array.isArray(list)) return null;
+    return list.find((house) => house && house.id === id) || null;
+  }
+
+  function isMember(house, userId) {
+    return !!house && ((house.memberIds || []).some((id) => sameId(id, userId)) || sameId(house.ownerId, userId));
+  }
+
+  async function activeHouse(user) {
+    const personal = await readKitchen(user.id);
+    if (!personal.householdId) return null;
+    const house = await householdRecord(personal.householdId);
+    if (!isMember(house, user.id)) return null;
+    return house;
   }
 
   async function seedAdmin() {
@@ -482,6 +528,52 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     return null;
   }
 
+  function withoutMember(house, user, accounts) {
+    const members = (house.memberIds || []).filter((id) => !sameId(id, user.id));
+    const invites = (house.invites || []).filter((invite) => !inviteMatches(invite, user));
+    if (!members.length) return null;
+    let ownerId = house.ownerId;
+    if (sameId(ownerId, user.id)) {
+      const people = accounts.filter((account) => members.some((id) => sameId(id, account.id)));
+      people.sort((a, b) => {
+        const delta = new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+        if (delta) return delta;
+        return Number(a.id) - Number(b.id);
+      });
+      ownerId = people.length ? people[0].id : members[0];
+    }
+    return { ...house, ownerId, memberIds: members, invites };
+  }
+
+  function presentHouse(house, accounts) {
+    const members = (house.memberIds || []).map((id) => {
+      const person = accounts.find((account) => sameId(account.id, id));
+      return { id: person ? person.id : id, fName: person?.fName || "", lName: person?.lName || "", username: person?.username || "" };
+    });
+    return { id: house.id, name: house.name, ownerId: house.ownerId, members };
+  }
+
+  async function collectionKitchen(user, col) {
+    if (SHARED.has(col)) {
+      const house = await activeHouse(user);
+      if (house) {
+        const kitchen = await readHouseholdKitchen(house.id);
+        return { kitchen, save: () => writeHouseholdKitchen(house.id, kitchen), shared: true };
+      }
+    }
+    const kitchen = await readKitchen(user.id);
+    return { kitchen, save: () => writeKitchen(user.id, kitchen), shared: false };
+  }
+
+  async function emptyPersonalKitchen(userId) {
+    const personal = await readKitchen(userId);
+    personal.householdId = "";
+    personal.items = [];
+    personal.shop = [];
+    personal.plan = { week: "", slots: {} };
+    await writeKitchen(userId, personal);
+  }
+
   function inviteMatches(invite, user) {
     if (typeof invite === "string") return invite.trim().toLowerCase() === user.username;
     if (!invite || typeof invite !== "object") return false;
@@ -543,7 +635,9 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     const users = [];
     for (const user of accounts) {
       const kitchen = await readKitchen(user.id);
-      users.push(adminView(user, kitchen.items.length));
+      const house = kitchen.householdId ? await householdRecord(kitchen.householdId) : null;
+      const items = house && isMember(house, user.id) ? (await readHouseholdKitchen(house.id)).items : kitchen.items;
+      users.push(adminView(user, items.length));
     }
     res.json(users);
   });
@@ -588,7 +682,138 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
   app.use("/api", requireUser);
 
   app.get("/api/state", async (req, res) => {
-    res.json(await readKitchen(req.user.id));
+    const personal = await readKitchen(req.user.id);
+    const house = await activeHouse(req.user);
+    const accounts = await readAccounts();
+    const list = await readJson(householdsFile, []);
+    const invites = (Array.isArray(list) ? list : [])
+      .filter((row) => row && (row.invites || []).some((invite) => inviteMatches(invite, req.user)) && !isMember(row, req.user.id))
+      .map((row) => ({ id: row.id, name: row.name }));
+    let items = personal.items;
+    let shop = personal.shop;
+    let plan = personal.plan;
+    if (house) {
+      const shared = await readHouseholdKitchen(house.id);
+      items = shared.items;
+      shop = shared.shop;
+      plan = shared.plan;
+    }
+    res.json({
+      items, log: personal.log, saved: personal.saved, water: personal.water, shop, prefs: personal.prefs, plan, invites,
+      household: house ? presentHouse(house, accounts) : null,
+    });
+  });
+
+  app.post("/api/household", async (req, res) => {
+    const name = text(req.body?.name);
+    if (!name) return res.status(400).json({ message: "Name the household." });
+    if (await activeHouse(req.user)) return res.status(400).json({ message: "You're already in a household." });
+    const id = randomUUID();
+    const personal = await readKitchen(req.user.id);
+    const shared = emptyKitchen();
+    shared.items = personal.items;
+    shared.shop = personal.shop;
+    shared.plan = personal.plan;
+    await writeHouseholdKitchen(id, shared);
+    personal.items = [];
+    personal.shop = [];
+    personal.plan = { week: "", slots: {} };
+    personal.householdId = id;
+    await writeKitchen(req.user.id, personal);
+    const house = { id, name, ownerId: req.user.id, memberIds: [req.user.id], invites: [] };
+    await withHouseholds((rows) => { rows.push(house); });
+    res.status(201).json(presentHouse(house, await readAccounts()));
+  });
+
+  app.post("/api/household/invite", async (req, res) => {
+    const house = await activeHouse(req.user);
+    if (!house) return res.status(404).json({ message: "Not found." });
+    const username = text(req.body?.username).toLowerCase();
+    if (!username) return res.status(400).json({ message: "Username is required." });
+    const accounts = await readAccounts();
+    const person = accounts.find((account) => account.username === username);
+    if (!person) return res.status(404).json({ message: "Not found." });
+    if (sameId(person.id, req.user.id)) return res.status(400).json({ message: "You can't invite yourself." });
+    if ((house.memberIds || []).some((id) => sameId(id, person.id))) return res.status(400).json({ message: "They're already in this household." });
+    await withHouseholds((rows) => {
+      const row = rows.find((entry) => entry.id === house.id);
+      if (!row) return;
+      row.invites = Array.isArray(row.invites) ? row.invites : [];
+      if (row.invites.some((invite) => inviteMatches(invite, person))) return;
+      row.invites.push({ username: person.username, userId: person.id, date: new Date().toISOString() });
+    });
+    res.status(201).json({ id: house.id, username: person.username });
+  });
+
+  app.post("/api/household/accept", async (req, res) => {
+    if (await activeHouse(req.user)) return res.status(400).json({ message: "Leave your household before joining another." });
+    const wanted = text(req.body?.id);
+    const list = await readJson(householdsFile, []);
+    const house = (Array.isArray(list) ? list : []).find((row) => row && (!wanted || row.id === wanted) && (row.invites || []).some((invite) => inviteMatches(invite, req.user)));
+    if (!house) return res.status(404).json({ message: "Not found." });
+    await withHouseholds((rows) => {
+      const row = rows.find((entry) => entry.id === house.id);
+      if (!row) return;
+      row.memberIds = Array.isArray(row.memberIds) ? row.memberIds : [];
+      if (!row.memberIds.some((id) => sameId(id, req.user.id))) row.memberIds.push(req.user.id);
+      row.invites = (row.invites || []).filter((invite) => !inviteMatches(invite, req.user));
+    });
+    const personal = await readKitchen(req.user.id);
+    personal.householdId = house.id;
+    await writeKitchen(req.user.id, personal);
+    res.json(presentHouse(await householdRecord(house.id), await readAccounts()));
+  });
+
+  app.post("/api/household/decline", async (req, res) => {
+    const wanted = text(req.body?.id);
+    let found = false;
+    await withHouseholds((rows) => {
+      for (const row of rows) {
+        if (wanted && row.id !== wanted) continue;
+        const before = (row.invites || []).length;
+        row.invites = (row.invites || []).filter((invite) => !inviteMatches(invite, req.user));
+        if (row.invites.length !== before) found = true;
+      }
+    });
+    if (!found) return res.status(404).json({ message: "Not found." });
+    res.status(204).end();
+  });
+
+  app.post("/api/household/leave", async (req, res) => {
+    const house = await activeHouse(req.user);
+    if (!house) return res.status(404).json({ message: "Not found." });
+    const accounts = await readAccounts();
+    await withHouseholds(async (rows) => {
+      const index = rows.findIndex((entry) => entry.id === house.id);
+      if (index < 0) return;
+      const next = withoutMember(rows[index], req.user, accounts);
+      if (!next) {
+        rows.splice(index, 1);
+        if (await exists(householdKitchenFile(house.id))) await unlink(householdKitchenFile(house.id));
+      } else rows[index] = next;
+    });
+    await emptyPersonalKitchen(req.user.id);
+    res.status(204).end();
+  });
+
+  app.delete("/api/household/members/:userId", async (req, res) => {
+    const house = await activeHouse(req.user);
+    if (!house || !sameId(house.ownerId, req.user.id)) return res.status(404).json({ message: "Not found." });
+    if (sameId(req.params.userId, req.user.id)) return res.status(400).json({ message: "Use leave to exit the household." });
+    const accounts = await readAccounts();
+    const target = accounts.find((account) => sameId(account.id, req.params.userId));
+    if (!target || !(house.memberIds || []).some((id) => sameId(id, target.id))) return res.status(404).json({ message: "Not found." });
+    await withHouseholds(async (rows) => {
+      const index = rows.findIndex((entry) => entry.id === house.id);
+      if (index < 0) return;
+      const next = withoutMember(rows[index], target, accounts);
+      if (!next) {
+        rows.splice(index, 1);
+        if (await exists(householdKitchenFile(house.id))) await unlink(householdKitchenFile(house.id));
+      } else rows[index] = next;
+    });
+    await emptyPersonalKitchen(target.id);
+    res.status(204).end();
   });
 
   app.put("/api/prefs", async (req, res) => {
@@ -701,11 +926,12 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     const { col } = req.params;
     if (!COLLECTIONS.has(col)) return res.status(404).json({ error: "Unknown list." });
     if (!isPlainObject(req.body)) return res.status(400).json({ error: "Send a JSON object." });
-    const kitchen = await readKitchen(req.user.id);
+    const slot = await collectionKitchen(req.user, col);
     const doc = { ...req.body, id: safeId(req.body.id) || randomUUID() };
-    kitchen[col] = kitchen[col].filter((d) => d.id !== doc.id);
-    kitchen[col].push(doc);
-    await writeKitchen(req.user.id, kitchen);
+    if (col === "items" && slot.shared) doc.addedBy = req.user.fName;
+    slot.kitchen[col] = slot.kitchen[col].filter((d) => d.id !== doc.id);
+    slot.kitchen[col].push(doc);
+    await slot.save();
     res.status(201).json(doc);
   });
 
@@ -713,23 +939,23 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     const { col, id } = req.params;
     if (!COLLECTIONS.has(col)) return res.status(404).json({ error: "Unknown list." });
     if (!isPlainObject(req.body)) return res.status(400).json({ error: "Send a JSON object." });
-    const kitchen = await readKitchen(req.user.id);
-    const doc = kitchen[col].find((d) => d.id === id);
+    const slot = await collectionKitchen(req.user, col);
+    const doc = slot.kitchen[col].find((d) => d.id === id);
     if (!doc) return res.status(404).json({ error: "Not found." });
-    const { id: _ignored, ...changes } = req.body;
+    const { id: _ignored, addedBy: _by, ...changes } = req.body;
     Object.assign(doc, changes);
-    await writeKitchen(req.user.id, kitchen);
+    await slot.save();
     res.json(doc);
   });
 
   app.delete("/api/:col/:id", async (req, res) => {
     const { col, id } = req.params;
     if (!COLLECTIONS.has(col)) return res.status(404).json({ error: "Unknown list." });
-    const kitchen = await readKitchen(req.user.id);
-    const before = kitchen[col].length;
-    kitchen[col] = kitchen[col].filter((d) => d.id !== id);
-    if (kitchen[col].length === before) return res.status(404).json({ error: "Not found." });
-    await writeKitchen(req.user.id, kitchen);
+    const slot = await collectionKitchen(req.user, col);
+    const before = slot.kitchen[col].length;
+    slot.kitchen[col] = slot.kitchen[col].filter((d) => d.id !== id);
+    if (slot.kitchen[col].length === before) return res.status(404).json({ error: "Not found." });
+    await slot.save();
     res.status(204).end();
   });
 

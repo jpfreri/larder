@@ -378,6 +378,9 @@ main .wrap {
 .twocol { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; }
 @media (max-width: 860px) { .twocol { grid-template-columns: minmax(0, 1fr); } }
 
+.invite-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+.house-members { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.house-members li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .receipt-row { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: end; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .receipt-row .grid2 { flex: 1; }
 .expiry-banner { display: grid; gap: 8px; }
@@ -1557,6 +1560,7 @@ table.log td.r, table.log th.r { text-align: right; }
     <a href="#admin" data-tab="admin" id="adminTab" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.2"/><path d="M16 19c.2-1.6 1.2-3 3.2-3.8"/></svg><span>Admin</span></a>
   </nav>
   <div class="header-auth">
+    <div id="inviteBar" hidden></div>
     <p id="who" class="who" hidden></p>
     <button type="button" class="btn small" id="signOut" hidden>Sign out</button>
   </div>
@@ -1588,6 +1592,22 @@ table.log td.r, table.log th.r { text-align: right; }
         <button type="button" class="btn primary" id="addBtn">Add food</button>
       </div>
       <div class="stats" id="invStats"></div>
+      <div id="housePanel" class="panel" hidden>
+        <p id="houseError" class="auth-error" hidden role="alert"></p>
+        <form id="houseCreate" class="row">
+          <label class="field grow"><span>Household name</span><input id="houseName" required placeholder="Home" autocomplete="off"></label>
+          <button class="btn primary" type="submit">Start a household</button>
+        </form>
+        <div id="houseHome" hidden>
+          <p id="houseTitle" style="margin:0"></p>
+          <ul id="houseMembers" class="house-members"></ul>
+          <form id="houseInvite" class="row">
+            <label class="field grow"><span>Invite by username</span><input id="houseUser" autocomplete="off" placeholder="username"></label>
+            <button class="btn" type="submit">Invite</button>
+          </form>
+          <button type="button" class="btn ghost" id="houseLeave">Leave</button>
+        </div>
+      </div>
       <div id="exampleNote" class="banner" hidden>These are example items so you can see how it works. <button type="button" class="linkish" id="clearExamples">Remove examples</button></div>
       <div class="shelves" id="shelves"></div>
     </div>
@@ -2172,7 +2192,7 @@ function burst(emojis){
 
 /* ---------- storage ----------
    claude.ai: shared db capability · standalone server: REST api/ · otherwise: this browser only */
-const state={items:[],log:[],saved:[],water:[],shop:[],prefs:{},ready:false,mode:"loading",user:null};
+const state={items:[],log:[],saved:[],water:[],shop:[],prefs:{},plan:{week:"",slots:{}},household:null,invites:[],ready:false,mode:"loading",user:null};
 const EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function readSession(){ try{ const raw=localStorage.getItem("larder.user"); return raw?JSON.parse(raw):null }catch(e){ return null } }
 function saveSession(user){ state.user=user; try{ localStorage.setItem("larder.user", JSON.stringify(user)) }catch(e){} paintAccount() }
@@ -2186,6 +2206,7 @@ function paintAccount(){
 }
 function wipeKitchen(){
   COLS.forEach(c=>state[c]=[]); state.prefs={}; state.ready=false;
+  state.plan={week:"",slots:{}}; state.household=null; state.invites=[];
   adminRows=[]; aiRecipes=[]; lastAdded=null; scanned=null; pendingScan=null; editing=null;
 }
 function clearStoredKitchen(){
@@ -2284,7 +2305,9 @@ const Store={
     if(r.status===401) return;
     if(!r.ok) throw new Error("Couldn't open your kitchen.");
     const d=await r.json();
-    COLS.forEach(c=>state[c]=d[c]||[]); state.prefs=d.prefs||{}; state.ready=true; applyPrefsToForm(); renderAll(); renderBanner();
+    COLS.forEach(c=>state[c]=d[c]||[]); state.prefs=d.prefs||{};
+    state.plan=d.plan||{week:"",slots:{}}; state.household=d.household||null; state.invites=d.invites||[];
+    state.ready=true; applyPrefsToForm(); renderAll(); renderBanner();
   },
   async sync(method,path,body){
     try{
@@ -2379,7 +2402,7 @@ function renderInventory(){
           <div class="name">${esc(i.name)} ${out?'<span class="pill ex">Out</span>':useByPill(d)}${i.example?' <span class="pill ex">example</span>':""}</div>
           <div class="qty"><button type="button" aria-label="Less ${esc(i.name)}" data-act="dec" data-id="${esc(i.id)}">−</button><span class="num">${esc(qtyLabel(i))}</span><button type="button" aria-label="More ${esc(i.name)}" data-act="inc" data-id="${esc(i.id)}">+</button></div>
         </div>
-        <div class="meta">${useBy}${i.brand?`<span>🏷️ ${esc(i.brand)}</span>`:""}<span class="num">${fmt(itemKcal(i))} cal</span><span>${fmt((Number(i.kcal100)||0)*0.2835)} cal/oz</span></div>
+        <div class="meta">${useBy}${i.brand?`<span>🏷️ ${esc(i.brand)}</span>`:""}${state.household&&i.addedBy?`<span>added by ${esc(i.addedBy)}</span>`:""}<span class="num">${fmt(itemKcal(i))} cal</span><span>${fmt((Number(i.kcal100)||0)*0.2835)} cal/oz</span></div>
         <div class="fill-gauge" title="${Math.round(pct)}% left"><div class="fill-gauge-bar" style="width:${pct}%"></div></div>
         <button type="button" class="item-edit" data-act="edit" data-id="${esc(i.id)}">Edit</button>
       </li>`;
@@ -3535,6 +3558,56 @@ function route(){
   }
 }
 window.addEventListener("hashchange",route);
-function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop();renderExpiry()}
+function renderHouse(){
+  const bar=$("#inviteBar"), panel=$("#housePanel");
+  if(!bar||!panel) return;
+  const signed=state.mode==="api"&&!!state.user;
+  const invites=state.invites||[];
+  bar.hidden=!signed||!invites.length;
+  bar.replaceChildren();
+  for(const inv of invites){
+    const note=document.createElement("p"); note.className="invite-note";
+    note.append(document.createTextNode(inv.name+" invited you. "));
+    const yes=document.createElement("button"); yes.type="button"; yes.className="btn small primary"; yes.textContent="Accept";
+    const no=document.createElement("button"); no.type="button"; no.className="btn small"; no.textContent="Decline";
+    yes.addEventListener("click",()=>housePost("api/household/accept",{id:inv.id},"Joined "+inv.name+"."));
+    no.addEventListener("click",()=>housePost("api/household/decline",{id:inv.id},"Invite declined."));
+    note.append(yes, no); bar.append(note);
+  }
+  panel.hidden=!signed;
+  const home=state.household;
+  $("#houseCreate").hidden=!!home;
+  $("#houseHome").hidden=!home;
+  if(!home) return;
+  const own=String(home.ownerId)===String(state.user.userId);
+  $("#houseTitle").textContent=home.name+(own?" · you run this kitchen":" · shared kitchen");
+  const ul=$("#houseMembers"); ul.replaceChildren();
+  for(const member of home.members||[]){
+    const li=document.createElement("li");
+    li.textContent=(member.fName||member.username)+" (@"+(member.username||"")+")";
+    if(own&&String(member.id)!==String(state.user.userId)){
+      const btn=document.createElement("button"); btn.type="button"; btn.className="btn small danger"; btn.textContent="Remove";
+      btn.addEventListener("click",async()=>{
+        const r=await authFetch("api/household/members/"+member.id,{method:"DELETE"});
+        const d=await r.json().catch(()=>({}));
+        if(!r.ok){ formError($("#houseError"), d.message||d.error||"Couldn't remove them."); return }
+        formError($("#houseError"),""); toast("Removed "+(member.fName||member.username)+".");
+        await Store.loadApi();
+      });
+      li.append(btn);
+    }
+    ul.append(li);
+  }
+}
+async function housePost(path, body, ok){
+  const r=await authFetch(path,{method:"POST",body:JSON.stringify(body||{})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){ formError($("#houseError"), d.message||d.error||"Couldn't update the household."); return }
+  formError($("#houseError"),""); toast(ok); await Store.loadApi();
+}
+$("#houseCreate").addEventListener("submit",e=>{ e.preventDefault(); housePost("api/household",{name:$("#houseName").value.trim()},"Household started."); });
+$("#houseInvite").addEventListener("submit",e=>{ e.preventDefault(); const username=$("#houseUser").value.trim(); if(!username) return; housePost("api/household/invite",{username},"Invite sent."); $("#houseUser").value=""; });
+$("#houseLeave").addEventListener("click",()=>housePost("api/household/leave",{},"You left the household."));
+function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop();renderExpiry();renderHouse()}
 route(); applyPrefsToForm(); renderAll(); Store.init();
 </script>

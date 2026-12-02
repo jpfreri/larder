@@ -45,7 +45,7 @@ From that tab an admin can make someone else an admin, remove that role, or dele
 
 A second built-in account, **TestU** / `TestUser1!` (`TEST_USERNAME` / `TEST_PASSWORD`), is a normal user whose kitchen starts with the sample foods. That sample list is written only when the account is created. Later restarts leave it as it is. A person who registers gets an empty kitchen.
 
-Each kitchen is saved in `data/users/<id>.json`. Accounts are in `data/accounts.json` and sessions in `data/sessions.json`. If `data/larder.json` is still there from before accounts, the server copies it to `data/larder.pre-users.json` and moves that kitchen onto the admin account. Opening the page without the server still saves in this browser only, and that copy starts empty.
+A household shares one inventory and shopping list. Calorie logs, water, and preferences stay personal. Start one from Inventory, then invite someone by username. They accept or decline from the header. Leaving, or being removed, leaves you an empty personal kitchen. The owner can remove members. Each kitchen is saved in `data/users/<id>.json`. Shared kitchens are in `data/households/`. Accounts are in `data/accounts.json` and sessions in `data/sessions.json`. If `data/larder.json` is still there from before accounts, the server copies it to `data/larder.pre-users.json` and moves that kitchen onto the admin account. Opening the page without the server still saves in this browser only, and that copy starts empty.
 
 Never commit your `.env` file. It holds your API key and is already in `.gitignore`. Each person uses their own key.
 
@@ -85,6 +85,12 @@ Never commit your `.env` file. It holds your API key and is already in `.gitigno
   | `PUT /api/prefs` | Saves preferences |
   | `POST /api/chef` | Asks Chef Claude for dishes |
   | `POST /api/receipt` | Reads a receipt photo and returns food lines to confirm |
+  | `POST /api/household` | Start a shared household |
+  | `POST /api/household/invite` | Invite a username into your household |
+  | `POST /api/household/accept` | Accept a household invite |
+  | `POST /api/household/decline` | Decline a household invite |
+  | `POST /api/household/leave` | Leave, and keep an empty personal kitchen |
+  | `DELETE /api/household/members/:userId` | Owner removes a member |
 
   The lists are `items`, `log`, `saved` and `water`.
 - **Chef Claude:** uses the Anthropic SDK with structured outputs (a Zod schema), so the recipes always come back in a shape the app can read. The app works out calories and macros itself, and assigns the Low calorie, High calorie and Best macros badges from those numbers.

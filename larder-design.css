@@ -369,6 +369,9 @@ main .wrap {
 .twocol { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; }
 @media (max-width: 860px) { .twocol { grid-template-columns: minmax(0, 1fr); } }
 
+.invite-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
+.house-members { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
+.house-members li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .receipt-row { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: end; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .receipt-row .grid2 { flex: 1; }
 .expiry-banner { display: grid; gap: 8px; }
