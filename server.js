@@ -16,12 +16,12 @@ const DATA_DIR = path.join(here, "data");
 const DATA_FILE = path.join(DATA_DIR, "larder.json");
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "localhost";
-const COLLECTIONS = new Set(["items", "log", "saved", "water"]);
+const COLLECTIONS = new Set(["items", "log", "saved", "water", "shop"]);
 const MODEL = "claude-opus-5-5";
 
 /* ---------------- storage: one JSON file ---------------- */
 
-let db = { items: [], log: [], saved: [], water: [], prefs: {} };
+let db = { items: [], log: [], saved: [], water: [], shop: [], prefs: {} };
 
 function daysFromNow(n) {
   const d = new Date();
@@ -140,68 +140,6 @@ app.put("/api/prefs", async (req, res) => {
   db.prefs = req.body;
   await save();
   res.json(db.prefs);
-});
-
-// Larder voice assistant: turns what you say into kitchen updates and short spoken replies.
-const AssistantAction = z.object({
-  type: z.enum(["use", "add", "set", "remove", "log_eaten", "log_water"]),
-  item: z.string(),
-  qty: z.number(),
-  unit: z.enum(["pc", "oz", "lb", "can", "floz", "cup", "tbsp", "tsp", "gal", "g", "kg", "ml", "l", "none"]),
-  location: z.enum(["pantry", "fridge", "freezer", "none"]),
-  kcal: z.number(),
-  protein: z.number(),
-  carbs: z.number(),
-  fat: z.number(),
-});
-const AssistantTurn = z.object({
-  reply: z.string(),
-  actions: z.array(AssistantAction),
-  expects_answer: z.boolean(),
-});
-
-app.post("/api/assistant", async (req, res) => {
-  const { system, messages } = req.body || {};
-  const okMsgs = Array.isArray(messages) && messages.length > 0 && messages.length <= 40 &&
-    messages.every((m) => m && (m.role === "user" || m.role === "assistant") && typeof m.content === "string" && m.content.length <= 4000) &&
-    messages[messages.length - 1].role === "user";
-  if (typeof system !== "string" || system.length > 40000 || !okMsgs) {
-    return res.status(400).json({ code: "bad_request", error: "Bad assistant request." });
-  }
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return res.status(503).json({ code: "no_key", error: "Add ANTHROPIC_API_KEY to the .env file and restart the server." });
-  }
-  try {
-    const response = await getClient().beta.messages.parse({
-      model: MODEL,
-      max_tokens: 4000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      output_config: { effort: "low", format: betaZodOutputFormat(AssistantTurn) }, // low effort keeps voice replies quick
-      system,
-      messages,
-    });
-    if (response.stop_reason === "refusal") {
-      return res.json({ reply: "Sorry, I can't help with that one.", actions: [], expects_answer: false });
-    }
-    if (!response.parsed_output) {
-      return res.status(502).json({ code: "bad_output", error: "Larder's answer was incomplete. Try again." });
-    }
-    res.json(response.parsed_output);
-  } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) {
-      return res.status(401).json({ code: "no_key", error: "Your Anthropic API key was rejected. Check ANTHROPIC_API_KEY in .env." });
-    }
-    if (err instanceof Anthropic.RateLimitError) {
-      return res.status(429).json({ code: "rate_limited", error: "Too many requests. Try again in a minute." });
-    }
-    if (err instanceof Anthropic.APIError) {
-      console.error("Claude API error", err.status, err.message);
-      return res.status(502).json({ code: "api_error", error: `Claude API error (${err.status ?? "network"}).` });
-    }
-    console.error(err);
-    res.status(500).json({ code: "error", error: "Something went wrong on the server." });
-  }
 });
 
 // Barcode lookup: asks Open Food Facts (a free, open product database) about a barcode.

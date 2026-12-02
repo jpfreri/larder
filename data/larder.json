@@ -5,7 +5,7 @@
       "name": "chicken breast",
       "foodKey": "chicken breast",
       "location": "fridge",
-      "qty": 0,
+      "qty": 0.25,
       "fullQty": 1,
       "unit": "lb",
       "kcal100": 165.1,
@@ -132,7 +132,7 @@
       "foodKey": "baby spinach",
       "location": "fridge",
       "qty": 5,
-      "fullQty": 5,
+      "fullQty": 6,
       "unit": "oz",
       "kcal100": 23,
       "piece": 0,
@@ -202,7 +202,7 @@
       "foodKey": "broccoli",
       "location": "fridge",
       "qty": 1,
-      "fullQty": 1,
+      "fullQty": 1.25,
       "unit": "lb",
       "kcal100": 34,
       "piece": 0,
@@ -1046,11 +1046,25 @@
       },
       "fullQty": 1,
       "addedAt": 1796053449293
+    },
+    {
+      "id": "lmx5kjow31shw",
+      "name": "milk",
+      "foodKey": "milk",
+      "location": "fridge",
+      "qty": 1,
+      "fullQty": 1,
+      "unit": "gal",
+      "kcal100": 61,
+      "piece": 0,
+      "expires": "2026-12-08",
+      "addedAt": 1796182269123
     }
   ],
   "log": [],
   "saved": [],
   "water": [],
+  "shop": [],
   "prefs": {
     "onlyReady": false
   }
