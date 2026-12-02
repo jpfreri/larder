@@ -378,6 +378,16 @@ main .wrap {
 .twocol { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; }
 @media (max-width: 860px) { .twocol { grid-template-columns: minmax(0, 1fr); } }
 
+.plan-grid { display: grid; grid-template-columns: 72px repeat(3, minmax(0, 1fr)); gap: 8px; }
+.plan-meal, .plan-day { font-weight: 700; }
+.plan-day { display: flex; flex-direction: column; justify-content: center; }
+.plan-day small { font-weight: 500; color: var(--muted); }
+.plan-slot { min-height: 84px; border: 1px dashed var(--line); border-radius: 8px; padding: 8px; background: var(--paper); display: grid; gap: 6px; align-content: start; }
+@media (max-width: 700px) {
+  .plan-grid { grid-template-columns: 1fr; }
+  .plan-meal, .plan-day { display: none; }
+  .plan-slot::before { content: attr(data-label); font-weight: 700; }
+}
 .invite-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
 .house-members { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
 .house-members li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
@@ -1555,6 +1565,7 @@ table.log td.r, table.log th.r { text-align: right; }
   <nav class="tabs" aria-label="Sections" hidden>
     <a href="#inventory" data-tab="inventory"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18l-1.5 11a2 2 0 0 1-2 1.7h-11a2 2 0 0 1-2-1.7z"/><path d="M8 8l3-5M16 8l-3-5"/></svg><span>Inventory</span></a>
     <a href="#recipes" data-tab="recipes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 14c-2.5 0-4-1.8-4-4s2-4 4.5-3.6C8.3 4.4 10 3 12 3s3.7 1.4 4.5 3.4C19 6 21 7.8 21 10s-1.5 4-4 4"/><path d="M7 14h10v5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z"/></svg><span>Recipes</span></a>
+    <a href="#planner" data-tab="planner"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Planner</span></a>
     <a href="#calories" data-tab="calories"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5.5 1 1 1.5 2 1.5 3 1.5-1.5 2-4 1.5-7.5z"/></svg><span>Calories</span></a>
     <a href="#shopping" data-tab="shopping"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h15l-1.6 9.2a2 2 0 0 1-2 1.6H9.2a2 2 0 0 1-2-1.6z"/><path d="M6 7 5 4H2"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>Shopping List</span></a>
     <a href="#admin" data-tab="admin" id="adminTab" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.2"/><path d="M16 19c.2-1.6 1.2-3 3.2-3.8"/></svg><span>Admin</span></a>
@@ -1649,6 +1660,20 @@ table.log td.r, table.log th.r { text-align: right; }
           <div class="recipes" id="savedList"></div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <!-- PLANNER -->
+  <section id="view-planner" data-view="planner" hidden>
+    <div class="stack">
+      <div class="row section-head">
+        <h2>Meal plan</h2>
+        <button type="button" class="roundbtn" id="planPrev" aria-label="Previous week">‹</button>
+        <button type="button" class="roundbtn" id="planNext" aria-label="Next week">›</button>
+        <span class="hint" id="planWeek"></span>
+        <button type="button" class="btn primary" id="planShop">Fill shopping list from plan</button>
+      </div>
+      <div id="planBoard" class="plan-grid"></div>
     </div>
   </section>
 
@@ -1833,6 +1858,22 @@ table.log td.r, table.log th.r { text-align: right; }
     <div class="row" style="justify-content:flex-end">
       <button type="button" class="btn" id="receiptCancel">Cancel</button>
       <button type="submit" class="btn primary">Add selected</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="planDlg">
+  <form id="planForm">
+    <h2>Add to plan</h2>
+    <p id="planRecipe" style="margin:0"></p>
+    <div class="grid2">
+      <label class="field"><span>Day</span><select id="planDay"></select></label>
+      <label class="field"><span>Meal</span><select id="planMeal"><option value="breakfast">Breakfast</option><option value="lunch">Lunch</option><option value="dinner">Dinner</option></select></label>
+      <label class="field"><span>Servings</span><input type="number" id="planServings" min="1" max="12" value="2"></label>
+    </div>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn" id="planCancel">Cancel</button>
+      <button type="submit" class="btn primary">Add to plan</button>
     </div>
   </form>
 </dialog>
@@ -2329,10 +2370,10 @@ const Store={
     this.db.doc("prefs/main").onSnapshot(s=>{state.prefs=s.exists?(s.data()||{}):{};applyPrefsToForm();renderRecipes();renderCalories()},err);
   },
   loadLocal(){
-    try{const raw=localStorage.getItem("larder.v1");if(raw){const d=JSON.parse(raw);COLS.forEach(c=>state[c]=d[c]||[]);state.prefs=d.prefs||{}}}catch(e){}
+    try{const raw=localStorage.getItem("larder.v1");if(raw){const d=JSON.parse(raw);COLS.forEach(c=>state[c]=d[c]||[]);state.prefs=d.prefs||{};if(d.plan)state.plan=d.plan}}catch(e){}
     state.ready=true; applyPrefsToForm(); renderAll(); paintAccount(); route();
   },
-  saveLocal(){try{const data={prefs:state.prefs}; for(const c of COLS) data[c]=state[c]; localStorage.setItem("larder.v1",JSON.stringify(data))}catch(e){}},
+  saveLocal(){try{const data={prefs:state.prefs,plan:state.plan}; for(const c of COLS) data[c]=state[c]; localStorage.setItem("larder.v1",JSON.stringify(data))}catch(e){}},
   after(){ if(state.mode==="local") this.saveLocal(); renderAll() },
   async add(col,data){
     if(this.db){try{const ref=await this.db.collection(col).add(data);if(col==="items")lastAdded=ref.id}catch(e){toast(writeErr(e))}return}
@@ -2745,7 +2786,7 @@ function recipeCard(r,{ai=false,saved=false,deal=false}={}){
   const used=prefs().useItUp?usesExpiringNames(r):[];
   const useBadge=used.length?`<span class="pill warn">Uses: ${esc(used.join(", "))}</span>`:"";
   const ings=r.ing.map(i=>`<li class="${i.status==="miss"?"miss":i.status==="low"?"low":""}"><span><span class="amt">${esc(ingLine(i,1))}</span> ${esc(ingName(i,1))}${i.opt?' <span class="hint">(optional)</span>':""}</span></li>`).join("");
-  return `<article class="rcard${deal?" deal":""}">
+  return `<article class="rcard${deal?" deal":""}" draggable="true" data-drag="${esc(r.id)}">
     <div class="rcard-header${ph.cls}" style="${heroVars(r)}">${ph.img}<div class="chip-row">${role}${status}${useBadge}${r.usesSoon?'<span class="pill on">Uses food due soon</span>':""}</div><div class="rcard-header-bg" aria-hidden="true">${heroEmoji(r)}</div><div class="photo-foot">${ph.credit}<span class="photo-kcal">${fmt(r.kcal)} kcal</span></div></div>
     <div class="rcard-body">
       <h3>${esc(r.title)}</h3>
@@ -2754,6 +2795,7 @@ function recipeCard(r,{ai=false,saved=false,deal=false}={}){
       <div><div class="meter" title="${pct}% of ingredients on hand"><i style="width:${pct}%"></i></div><div class="hint" style="margin-top:4px">${pct}% of ingredients on hand, amounts per serving</div></div>
       <ul class="ing">${ings}</ul>
       <div class="actions"><button type="button" class="btn small primary" data-rid="${esc(r.id)}" data-ract="open">View &amp; cook</button>
+      <button type="button" class="btn small" data-rid="${esc(r.id)}" data-ract="plan">Add to plan</button>
       ${saved?`<button type="button" class="btn small ghost" data-rid="${esc(r.id)}" data-ract="unsave">Remove</button>`:ai?`<button type="button" class="btn small" data-rid="${esc(r.id)}" data-ract="save">♡ Save</button>`:""}</div>
     </div>
   </article>`;
@@ -2860,6 +2902,7 @@ function openRecipe(id){
 document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-ract]"); if(!b)return; const id=b.dataset.rid;
   if(b.dataset.ract==="open") openRecipe(id);
+  if(b.dataset.ract==="plan") openPlanPicker(id);
   if(b.dataset.ract==="save"){const r=aiRecipes.find(x=>x.id===id); if(r){const {id:_,...rest}=r;await Store.add("saved",{...rest,savedAt:Date.now()});aiRecipes=aiRecipes.filter(x=>x.id!==id);renderAi();toast("♡ Saved "+r.title)}}
   if(b.dataset.ract==="unsave"){await Store.remove("saved",id);toast("Removed")}
 });
@@ -3529,7 +3572,7 @@ $("#adminDeleteForm").addEventListener("submit",async e=>{
 });
 
 /* ---------- routing ---------- */
-const TABS=["inventory","recipes","calories","shopping"];
+const TABS=["inventory","recipes","planner","calories","shopping"];
 let routed="";
 function route(){
   if(state.mode==="loading"){ document.querySelectorAll("[data-view]").forEach(v=>v.hidden=true); return }
@@ -3608,6 +3651,100 @@ async function housePost(path, body, ok){
 $("#houseCreate").addEventListener("submit",e=>{ e.preventDefault(); housePost("api/household",{name:$("#houseName").value.trim()},"Household started."); });
 $("#houseInvite").addEventListener("submit",e=>{ e.preventDefault(); const username=$("#houseUser").value.trim(); if(!username) return; housePost("api/household/invite",{username},"Invite sent."); $("#houseUser").value=""; });
 $("#houseLeave").addEventListener("click",()=>housePost("api/household/leave",{},"You left the household."));
-function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop();renderExpiry();renderHouse()}
+const PLAN_DAYS=[["mon","Mon"],["tue","Tue"],["wed","Wed"],["thu","Thu"],["fri","Fri"],["sat","Sat"],["sun","Sun"]];
+const PLAN_MEALS=[["breakfast","Breakfast"],["lunch","Lunch"],["dinner","Dinner"]];
+function thisMonday(offset){const d=new Date();const dow=(d.getDay()+6)%7;d.setDate(d.getDate()-dow+(offset||0)*7);return isoDate(d)}
+function ensurePlan(){
+  if(!state.plan||typeof state.plan!=="object") state.plan={week:"",weeks:{}};
+  if(!state.plan.week) state.plan.week=thisMonday(0);
+  if(!state.plan.weeks||typeof state.plan.weeks!=="object") state.plan.weeks={};
+  if(!state.plan.weeks[state.plan.week]) state.plan.weeks[state.plan.week]={};
+  return state.plan;
+}
+function planIngredients(r){
+  return (r.ing||[]).filter(i=>!i.opt).map(i=>({name:i.name,quantity:Math.round((Number(i.g)||0)*100)/100,unit:"g",optional:false}));
+}
+let pendingPlan=null;
+function openPlanPicker(id){
+  const r=resolveRecipe(id); if(!r) return;
+  pendingPlan=r; $("#planRecipe").textContent=r.title; $("#planServings").value=prefs().servings;
+  const start=new Date(ensurePlan().week+"T00:00:00");
+  $("#planDay").innerHTML=PLAN_DAYS.map(([key,label],i)=>{const d=new Date(start);d.setDate(start.getDate()+i);return `<option value="${key}">${label} ${d.getDate()}</option>`}).join("");
+  $("#planDlg").showModal();
+}
+function placeOnPlan(recipe, day, meal, servings){
+  const plan=ensurePlan();
+  plan.weeks[plan.week][day+"-"+meal]={title:recipe.title,servings:Math.max(1,Number(servings)||1),ingredients:planIngredients(recipe)};
+  savePlan();
+}
+async function savePlan(){
+  renderPlan();
+  if(state.mode==="local") Store.saveLocal();
+  if(state.mode==="api") await Store.sync("PUT","api/plan",state.plan);
+}
+function renderPlan(){
+  const board=$("#planBoard"); if(!board) return;
+  const plan=ensurePlan();
+  const start=new Date(plan.week+"T00:00:00");
+  const end=new Date(start); end.setDate(start.getDate()+6);
+  $("#planWeek").textContent=start.toLocaleDateString(undefined,{month:"short",day:"numeric"})+" – "+end.toLocaleDateString(undefined,{month:"short",day:"numeric"});
+  const slots=plan.weeks[plan.week]||{};
+  const head="<div></div>"+PLAN_MEALS.map(([,label])=>`<div class="plan-meal">${label}</div>`).join("");
+  const body=PLAN_DAYS.map(([day,label],i)=>{
+    const date=new Date(start); date.setDate(start.getDate()+i);
+    const cells=PLAN_MEALS.map(([meal,mealLabel])=>{
+      const key=day+"-"+meal, slot=slots[key];
+      const caption=label+" "+date.getDate()+" · "+mealLabel;
+      const inner=slot?`<strong>${esc(slot.title)}</strong><label class="field"><span>Servings</span><input type="number" min="1" max="12" data-plan-serv="${key}" value="${Number(slot.servings)||1}"></label><button type="button" class="linkish" data-plan-clear="${key}">Clear</button>`:`<span class="hint">Drop a recipe</span>`;
+      return `<div class="plan-slot" data-plan-slot="${key}" data-label="${esc(caption)}">${inner}</div>`;
+    }).join("");
+    return `<div class="plan-day">${label}<small>${date.getDate()}</small></div>`+cells;
+  }).join("");
+  board.innerHTML=head+body;
+}
+function shiftPlan(dir){
+  const plan=ensurePlan();
+  const d=new Date(plan.week+"T00:00:00"); d.setDate(d.getDate()+dir*7);
+  plan.week=isoDate(d);
+  savePlan();
+}
+$("#planPrev").addEventListener("click",()=>shiftPlan(-1));
+$("#planNext").addEventListener("click",()=>shiftPlan(1));
+$("#planCancel").addEventListener("click",()=>$("#planDlg").close());
+$("#planForm").addEventListener("submit",e=>{
+  e.preventDefault(); if(!pendingPlan) return;
+  placeOnPlan(pendingPlan, $("#planDay").value, $("#planMeal").value, $("#planServings").value);
+  $("#planDlg").close(); toast(pendingPlan.title+" is on the plan.");
+});
+$("#planShop").addEventListener("click",async()=>{
+  await savePlan();
+  if(state.mode!=="api"){ toast("Sign in to fill the shopping list from the plan."); return }
+  const r=await authFetch("api/plan/shop",{method:"POST"});
+  if(!r.ok){ toast("Couldn't fill the shopping list."); return }
+  await Store.loadApi(); toast("Shopping list updated from the plan."); location.hash="shopping";
+});
+$("#planBoard").addEventListener("dragover",e=>{ if(e.target.closest("[data-plan-slot]")) e.preventDefault() });
+$("#planBoard").addEventListener("drop",e=>{
+  const slotEl=e.target.closest("[data-plan-slot]"); if(!slotEl) return;
+  e.preventDefault();
+  const recipe=resolveRecipe(e.dataTransfer.getData("text/plain")); if(!recipe) return;
+  const [day,meal]=slotEl.dataset.planSlot.split("-");
+  placeOnPlan(recipe, day, meal, prefs().servings);
+});
+$("#planBoard").addEventListener("change",e=>{
+  const key=e.target.dataset&&e.target.dataset.planServ; if(!key) return;
+  const slot=ensurePlan().weeks[ensurePlan().week][key]; if(!slot) return;
+  slot.servings=Math.max(1,Number(e.target.value)||1); savePlan();
+});
+$("#planBoard").addEventListener("click",e=>{
+  const key=e.target.closest("[data-plan-clear]")?.dataset.planClear; if(!key) return;
+  delete ensurePlan().weeks[ensurePlan().week][key]; savePlan();
+});
+document.addEventListener("dragstart",e=>{
+  const card=e.target.closest("[data-drag]"); if(!card||!e.dataTransfer) return;
+  e.dataTransfer.setData("text/plain", card.dataset.drag);
+  e.dataTransfer.effectAllowed="copy";
+});
+function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop();renderExpiry();renderHouse();renderPlan()}
 route(); applyPrefsToForm(); renderAll(); Store.init();
 </script>

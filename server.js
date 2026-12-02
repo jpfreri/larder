@@ -77,6 +77,61 @@ export function expiryFlag(expires, days, now = new Date()) {
   return null;
 }
 
+const PLAN_DAYS = { mon: "Mon", tue: "Tue", wed: "Wed", thu: "Thu", fri: "Fri", sat: "Sat", sun: "Sun" };
+
+export function missingFromPlan(items, shop, slots) {
+  const needed = new Map();
+  for (const slot of Array.isArray(slots) ? slots : []) {
+    const servings = Math.max(1, Number(slot?.servings) || 1);
+    const label = String(slot?.label || "").trim();
+    for (const ing of slot?.ingredients || []) {
+      if (ing?.optional) continue;
+      const name = String(ing?.name || "").trim();
+      if (!name) continue;
+      const unit = String(ing?.unit || "pc");
+      const key = name.toLowerCase() + "|" + unit;
+      const row = needed.get(key) || { name, unit, qty: 0, tags: [] };
+      row.qty += (Number(ing.quantity) || 0) * servings;
+      if (label && !row.tags.includes(label)) row.tags.push(label);
+      needed.set(key, row);
+    }
+  }
+  for (const item of Array.isArray(items) ? items : []) {
+    if (!(Number(item?.qty) > 0)) continue;
+    const key = String(item.name || "").trim().toLowerCase() + "|" + String(item.unit || "");
+    const row = needed.get(key);
+    if (row) row.qty -= Number(item.qty) || 0;
+  }
+  const next = (Array.isArray(shop) ? shop : []).map((line) => ({ ...line, recipes: Array.isArray(line.recipes) ? [...line.recipes] : [] }));
+  for (const row of needed.values()) {
+    const qty = Math.round(row.qty * 100) / 100;
+    if (qty <= 0) continue;
+    const tag = "for " + row.tags.join(", ");
+    const found = next.find((line) => String(line.name || "").trim().toLowerCase() === row.name.toLowerCase() && String(line.unit || "") === row.unit);
+    if (found) {
+      found.qty = Math.round(((Number(found.qty) || 0) + qty) * 100) / 100;
+      found.label = found.qty + " " + row.unit;
+      for (const part of row.tags) if (!found.recipes.includes(part)) found.recipes.push(part);
+      found.tag = "for " + found.recipes.join(", ");
+      found.bought = false;
+    } else {
+      next.push({
+        id: randomUUID(),
+        name: row.name,
+        key: row.name.toLowerCase(),
+        qty,
+        unit: row.unit,
+        label: qty + " " + row.unit,
+        recipes: [...row.tags],
+        tag,
+        section: "Other",
+        bought: false,
+      });
+    }
+  }
+  return next;
+}
+
 export function flaggedItems(items, days, now = new Date()) {
   return (Array.isArray(items) ? items : [])
     .filter((item) => Number(item?.qty) > 0 && expiryFlag(item.expires, days, now))
@@ -920,6 +975,44 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
       console.error("Receipt read failed", err.message);
       res.status(502).json({ error: "That photo couldn't be read." });
     }
+  });
+
+  async function planKitchen(user) {
+    const house = await activeHouse(user);
+    if (house) {
+      const kitchen = await readHouseholdKitchen(house.id);
+      return { kitchen, save: () => writeHouseholdKitchen(house.id, kitchen) };
+    }
+    const kitchen = await readKitchen(user.id);
+    return { kitchen, save: () => writeKitchen(user.id, kitchen) };
+  }
+
+  function planSlots(plan) {
+    const week = plan?.week || "";
+    const table = plan?.weeks && typeof plan.weeks === "object" ? plan.weeks[week] || {} : {};
+    return Object.entries(table).map(([key, slot]) => {
+      const [day, meal] = String(key).split("-");
+      const label = (PLAN_DAYS[day] || day) + " " + (meal || "");
+      return { ...slot, label: label.trim() };
+    });
+  }
+
+  app.put("/api/plan", async (req, res) => {
+    if (!isPlainObject(req.body)) return res.status(400).json({ error: "The plan must be an object." });
+    const slot = await planKitchen(req.user);
+    slot.kitchen.plan = {
+      week: typeof req.body.week === "string" ? req.body.week : "",
+      weeks: isPlainObject(req.body.weeks) ? req.body.weeks : {},
+    };
+    await slot.save();
+    res.json(slot.kitchen.plan);
+  });
+
+  app.post("/api/plan/shop", async (req, res) => {
+    const slot = await planKitchen(req.user);
+    slot.kitchen.shop = missingFromPlan(slot.kitchen.items, slot.kitchen.shop, planSlots(slot.kitchen.plan));
+    await slot.save();
+    res.json(slot.kitchen.shop);
   });
 
   app.post("/api/:col", async (req, res) => {

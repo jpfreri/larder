@@ -369,6 +369,16 @@ main .wrap {
 .twocol { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 22px; align-items: start; }
 @media (max-width: 860px) { .twocol { grid-template-columns: minmax(0, 1fr); } }
 
+.plan-grid { display: grid; grid-template-columns: 72px repeat(3, minmax(0, 1fr)); gap: 8px; }
+.plan-meal, .plan-day { font-weight: 700; }
+.plan-day { display: flex; flex-direction: column; justify-content: center; }
+.plan-day small { font-weight: 500; color: var(--muted); }
+.plan-slot { min-height: 84px; border: 1px dashed var(--line); border-radius: 8px; padding: 8px; background: var(--paper); display: grid; gap: 6px; align-content: start; }
+@media (max-width: 700px) {
+  .plan-grid { grid-template-columns: 1fr; }
+  .plan-meal, .plan-day { display: none; }
+  .plan-slot::before { content: attr(data-label); font-weight: 700; }
+}
 .invite-note { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0; }
 .house-members { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
 .house-members li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
