@@ -1580,6 +1580,7 @@ table.log td.r, table.log th.r { text-align: right; }
 
 <main><div class="wrap">
   <div id="modeBanner" class="banner">Opening your kitchen…</div>
+  <div id="undoBar" class="banner" hidden><span id="undoText">Inventory updated.</span> <button type="button" class="btn small" id="undoCook">Undo</button></div>
   <div id="expiryBanner" class="banner expiry-banner" hidden>
     <div class="row">
       <p id="expiryTitle" style="margin:0"></p>
@@ -1874,6 +1875,29 @@ table.log td.r, table.log th.r { text-align: right; }
     <div class="row" style="justify-content:flex-end">
       <button type="button" class="btn" id="receiptCancel">Cancel</button>
       <button type="submit" class="btn primary">Add selected</button>
+    </div>
+  </form>
+</dialog>
+
+<dialog id="cookSheet">
+  <form id="cookSheetForm">
+    <h2 id="cookSheetTitle">I cooked this</h2>
+    <p class="hint" style="margin:0">Edit the amount to subtract. If the units don't convert, type how much to take in the unit you keep.</p>
+    <div id="cookLines"></div>
+    <p id="cookSheetError" class="auth-error" hidden role="alert"></p>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn" id="cookSheetCancel">Cancel</button>
+      <button type="submit" class="btn primary">Deduct</button>
+    </div>
+  </form>
+</dialog>
+<dialog id="shopOffer">
+  <form id="shopOfferForm">
+    <h2>Add to the shopping list?</h2>
+    <p id="shopOfferText" style="margin:0"></p>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn" id="shopOfferNo">Not now</button>
+      <button type="submit" class="btn primary">Add them</button>
     </div>
   </form>
 </dialog>
@@ -2827,6 +2851,7 @@ function recipeCard(r,{ai=false,saved=false,deal=false}={}){
       <ul class="ing">${ings}</ul>
       <div class="actions"><button type="button" class="btn small primary" data-rid="${esc(r.id)}" data-ract="open">View &amp; cook</button>
       <button type="button" class="btn small" data-rid="${esc(r.id)}" data-ract="plan">Add to plan</button>
+      <button type="button" class="btn small" data-rid="${esc(r.id)}" data-ract="cook">I cooked this</button>
       ${saved?`<button type="button" class="btn small ghost" data-rid="${esc(r.id)}" data-ract="unsave">Remove</button>`:ai?`<button type="button" class="btn small" data-rid="${esc(r.id)}" data-ract="save">♡ Save</button>`:""}</div>
     </div>
   </article>`;
@@ -2930,19 +2955,14 @@ function openRecipe(id){
     ${macroBars(r.macros)}
     <div><div class="label">Ingredients for your servings</div><ul class="ing" id="cookIng" style="margin-top:8px"></ul></div>
     <div><div class="label" style="margin-bottom:8px">Steps</div><ol class="steps">${(r.steps||[]).map(s=>`<li><span>${esc(s)}</span></li>`).join("")}</ol></div>
-    <label class="row" style="gap:8px;font-size:15px"><input type="checkbox" id="cookLog" checked> Log 1 serving to today's calories</label>
     <div class="row" style="justify-content:flex-end"><button type="button" class="btn" id="cookClose">Close</button><button type="button" class="btn primary" id="cookGo">I cooked this</button></div>
-    <p class="hint" style="margin:0">“I cooked this” subtracts the ingredients you have from your inventory for the servings above.</p>`;
+    <p class="hint" style="margin:0">“I cooked this” asks you to confirm each amount, then logs this meal's calories.</p>`;
   $("#cookServ").addEventListener("input",draw); draw();
   $("#cookClose").addEventListener("click",()=>$("#recDlg").close());
-  $("#cookGo").addEventListener("click",async()=>{
-    const s=Math.max(1,Number($("#cookServ").value)||1), logIt=$("#cookLog").checked;
-    for(const i of r.ing){ let need=i.g*s; for(const it of findStock(i.key||i.name)){ if(need<=0)break;
-        const f=lookupFood(it.foodKey||it.name), have=itemGrams(it), take=Math.min(have,need); need-=take;
-        const left=fromGrams(have-take,it.unit,it.piece||f?.piece,f?.density);
-        await Store.update("items",it.id,{qty:Math.max(0,Math.round(left*100)/100)}); } }
-    if(logIt) await Store.add("log",{date:todayStr(),name:r.title,kcal:Math.round(r.kcal),p:Math.round(r.macros?.p||0),c:Math.round(r.macros?.c||0),f:Math.round(r.macros?.f||0),servings:1,at:Date.now()});
-    $("#recDlg").close(); burst(["🎉",heroEmoji(r),"✨","🍽️"]); toast(`🎉 Enjoy your ${r.title}! Inventory updated${logIt?" and 1 serving logged":""}.`,true);
+  $("#cookGo").addEventListener("click",()=>{
+    const s=Math.max(1,Number($("#cookServ").value)||1);
+    $("#recDlg").close();
+    showCookSheet(r.title, Math.round((Number(r.kcal)||0)*s), s, cookRows(r.ing, s));
   });
   $("#recDlg").showModal();
 }
@@ -2950,6 +2970,7 @@ document.addEventListener("click",async e=>{
   const b=e.target.closest("[data-ract]"); if(!b)return; const id=b.dataset.rid;
   if(b.dataset.ract==="open") openRecipe(id);
   if(b.dataset.ract==="plan") openPlanPicker(id);
+  if(b.dataset.ract==="cook"){ const recipe=resolveRecipe(id); if(recipe) showCookSheet(recipe.title, Math.round((Number(recipe.kcal)||0)*prefs().servings), prefs().servings, cookRows(recipe.ing, prefs().servings)); }
   if(b.dataset.ract==="save"){const r=aiRecipes.find(x=>x.id===id); if(r){const {id:_,...rest}=r;await Store.add("saved",{...rest,savedAt:Date.now()});aiRecipes=aiRecipes.filter(x=>x.id!==id);renderAi();toast("♡ Saved "+r.title)}}
   if(b.dataset.ract==="unsave"){await Store.remove("saved",id);toast("Removed")}
 });
@@ -3723,7 +3744,7 @@ function openPlanPicker(id){
 }
 function placeOnPlan(recipe, day, meal, servings){
   const plan=ensurePlan();
-  plan.weeks[plan.week][day+"-"+meal]={title:recipe.title,servings:Math.max(1,Number(servings)||1),ingredients:planIngredients(recipe)};
+  plan.weeks[plan.week][day+"-"+meal]={title:recipe.title,kcal:Number(recipe.kcal)||0,servings:Math.max(1,Number(servings)||1),ingredients:planIngredients(recipe)};
   savePlan();
 }
 async function savePlan(){
@@ -3745,7 +3766,7 @@ function renderPlan(){
       const key=day+"-"+meal, slot=slots[key];
       const caption=label+" "+date.getDate()+" · "+mealLabel;
       const slotHits=slot?profileHits((slot.ingredients||[]).map(i=>i.name||"")):[];
-      const inner=slot?`<strong>${esc(slot.title)}</strong>${slotHits.length?`<span class="pill bad">Conflicts: ${esc(slotHits.join(", "))}</span>`:""}<label class="field"><span>Servings</span><input type="number" min="1" max="12" data-plan-serv="${key}" value="${Number(slot.servings)||1}"></label><button type="button" class="linkish" data-plan-clear="${key}">Clear</button>`:`<span class="hint">Drop a recipe</span>`;
+      const inner=slot?`<strong>${esc(slot.title)}</strong>${slotHits.length?`<span class="pill bad">Conflicts: ${esc(slotHits.join(", "))}</span>`:""}<label class="field"><span>Servings</span><input type="number" min="1" max="12" data-plan-serv="${key}" value="${Number(slot.servings)||1}"></label><button type="button" class="btn small" data-plan-cook="${key}">I cooked this</button><button type="button" class="linkish" data-plan-clear="${key}">Clear</button>`:`<span class="hint">Drop a recipe</span>`;
       return `<div class="plan-slot" data-plan-slot="${key}" data-label="${esc(caption)}">${inner}</div>`;
     }).join("");
     return `<div class="plan-day">${label}<small>${date.getDate()}</small></div>`+cells;
@@ -3787,6 +3808,12 @@ $("#planBoard").addEventListener("change",e=>{
   slot.servings=Math.max(1,Number(e.target.value)||1); savePlan();
 });
 $("#planBoard").addEventListener("click",e=>{
+  const cookKey=e.target.closest("[data-plan-cook]")?.dataset.planCook;
+  if(cookKey){
+    const slot=ensurePlan().weeks[ensurePlan().week][cookKey];
+    if(slot){ const s=Math.max(1, Number(slot.servings)||1); showCookSheet(slot.title, Math.round((Number(slot.kcal)||0)*s), s, cookRows(slot.ingredients||[], s)); }
+    return;
+  }
   const key=e.target.closest("[data-plan-clear]")?.dataset.planClear; if(!key) return;
   delete ensurePlan().weeks[ensurePlan().week][key]; savePlan();
 });
@@ -3794,6 +3821,144 @@ document.addEventListener("dragstart",e=>{
   const card=e.target.closest("[data-drag]"); if(!card||!e.dataTransfer) return;
   e.dataTransfer.setData("text/plain", card.dataset.drag);
   e.dataTransfer.effectAllowed="copy";
+});
+const COOK_MEASURE={oz:["weight",1],lb:["weight",16],g:["weight",1/28.3495],kg:["weight",1000/28.3495],tsp:["volume",1],tbsp:["volume",3],cup:["volume",48],floz:["volume",6]};
+function convertCook(qty, fromUnit, toUnit){
+  if(fromUnit===toUnit) return Number(qty)||0;
+  const from=COOK_MEASURE[fromUnit], to=COOK_MEASURE[toUnit];
+  if(!from||!to||from[0]!==to[0]) return null;
+  return (Number(qty)||0)*from[1]/to[1];
+}
+function cookRows(ingredients, servings){
+  const rows=[];
+  for(const ing of ingredients||[]){
+    if(ing.opt||ing.optional) continue;
+    const item=findStock(ing.key||ing.name)[0];
+    if(!item) continue;
+    const hasQty=ing.quantity!=null&&ing.unit;
+    const recipeQty=hasQty?Number(ing.quantity)*servings:(Number(ing.g)||0)*servings;
+    const recipeUnit=hasQty?ing.unit:"g";
+    const converted=convertCook(recipeQty, recipeUnit, item.unit);
+    const shown=Math.round(recipeQty*100)/100;
+    rows.push({
+      itemId:item.id, name:item.name, haveUnit:item.unit,
+      qty:converted==null?"":Math.round(converted*1000)/1000,
+      ask:converted==null,
+      hint:converted==null
+        ? "The recipe uses "+shown+" "+recipeUnit+". Enter how many "+item.unit+" to take."
+        : "You have "+qtyLabel(item)+". Recipe uses "+shown+" "+recipeUnit+"."
+    });
+  }
+  return rows;
+}
+let cookDraft=null, shopGone=[], undoTimer=null, localUndo=null;
+function showCookSheet(title, kcal, servings, rows){
+  if(!rows.length){ toast("None of those ingredients are in the kitchen."); return; }
+  cookDraft={title, kcal, servings, rows};
+  const box=$("#cookLines");
+  box.replaceChildren();
+  rows.forEach((row,i)=>{
+    const wrap=document.createElement("label");
+    wrap.className="field";
+    const span=document.createElement("span");
+    span.textContent=row.ask?row.hint:row.name+" ("+row.haveUnit+")";
+    const input=document.createElement("input");
+    input.type="number"; input.min="0"; input.step="any"; input.dataset.i=String(i);
+    if(row.qty!=="") input.value=row.qty;
+    input.setAttribute("aria-label","Amount of "+row.name+" in "+row.haveUnit);
+    if(row.ask) input.required=true;
+    wrap.append(span, input);
+    if(!row.ask){
+      const hint=document.createElement("p");
+      hint.className="hint"; hint.style.margin="0"; hint.textContent=row.hint;
+      wrap.append(hint);
+    }
+    box.append(wrap);
+  });
+  formError($("#cookSheetError"),"");
+  $("#cookSheetTitle").textContent="I cooked "+title;
+  $("#cookSheet").showModal();
+}
+function finishCook(removed){
+  $("#cookSheet").close();
+  $("#undoText").textContent="Inventory updated.";
+  $("#undoBar").hidden=false;
+  clearTimeout(undoTimer);
+  undoTimer=setTimeout(()=>{ $("#undoBar").hidden=true }, 10000);
+  if(!removed.length) return;
+  shopGone=removed;
+  $("#shopOfferText").textContent=removed.map(item=>item.name).join(", ")+(removed.length===1?" is":" are")+" gone. Add them to the shopping list?";
+  $("#shopOffer").showModal();
+}
+$("#cookSheetCancel").addEventListener("click",()=>$("#cookSheet").close());
+$("#cookSheetForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  if(!cookDraft) return;
+  const lines=cookDraft.rows.map((row,i)=>{
+    const input=$("#cookLines").querySelector('[data-i="'+i+'"]');
+    return { itemId:row.itemId, name:row.name, unit:row.haveUnit, qty:Number(input.value) };
+  });
+  if(lines.some(line=>!Number.isFinite(line.qty)||line.qty<0)){
+    formError($("#cookSheetError"),"Enter an amount for each ingredient.");
+    return;
+  }
+  const body={ title:cookDraft.title, kcal:cookDraft.kcal, servings:cookDraft.servings, lines };
+  if(state.mode==="api"){
+    const r=await authFetch("api/cook",{method:"POST", body:JSON.stringify(body)});
+    const data=await r.json().catch(()=>({}));
+    if(r.status===409){
+      formError($("#cookSheetError"),"Enter the amount in the unit you keep for "+(data.ask||[]).map(row=>row.name).filter(Boolean).join(", ")+".");
+      return;
+    }
+    if(!r.ok){ formError($("#cookSheetError"), data.error||data.message||"Couldn't update the inventory."); return; }
+    await Store.loadApi();
+    finishCook(data.removed||[]);
+    return;
+  }
+  const before=state.items.map(item=>({...item}));
+  const removed=[];
+  for(const line of lines){
+    const item=state.items.find(row=>row.id===line.itemId);
+    if(!item){ formError($("#cookSheetError"),"That item is no longer in the kitchen."); return; }
+    const take=convertCook(line.qty, line.unit, item.unit);
+    if(take==null){ formError($("#cookSheetError"),"Enter the amount in the unit you keep for "+item.name+"."); return; }
+    const left=Math.round((Number(item.qty)-take)*1000)/1000;
+    if(left<=0.001){ removed.push({id:item.id,name:item.name,unit:item.unit,qty:item.qty}); await Store.remove("items", item.id); }
+    else await Store.update("items", item.id, {qty:left});
+  }
+  await Store.add("log",{date:todayStr(), name:body.title, kcal:Math.round(Number(body.kcal)||0), servings:body.servings, at:Date.now()});
+  localUndo={before, title:body.title};
+  finishCook(removed);
+});
+$("#undoCook").addEventListener("click",async()=>{
+  clearTimeout(undoTimer);
+  $("#undoBar").hidden=true;
+  if(state.mode==="api"){
+    const r=await authFetch("api/cook/undo",{method:"POST"});
+    if(!r.ok){ toast("Nothing to undo."); return; }
+    await Store.loadApi();
+  }else if(localUndo){
+    for(const item of localUndo.before){
+      const cur=state.items.find(row=>row.id===item.id);
+      if(!cur) await Store.add("items", item);
+      else if(Number(cur.qty)!==Number(item.qty)) await Store.update("items", item.id, {qty:item.qty});
+    }
+    const entry=[...state.log].reverse().find(row=>row.name===localUndo.title);
+    if(entry) await Store.remove("log", entry.id);
+    localUndo=null;
+  }
+  toast("Kitchen restored.");
+});
+$("#shopOfferNo").addEventListener("click",()=>$("#shopOffer").close());
+$("#shopOfferForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  for(const item of shopGone){
+    const qty=Number(item.qty)||1, unit=item.unit||"pc", f=lookupFood(item.name);
+    await Store.add("shop",{name:f?.name||item.name, key:norm(f?.name||item.name), grams:toGrams(qty,unit,f?.piece,f?.density)||0, qty, unit, label:qtyLabel({qty,unit,name:item.name}), parts:[], recipes:[], section:aisleFor(item.name), bought:false, manual:true});
+  }
+  shopGone=[];
+  $("#shopOffer").close();
+  toast("Added to the shopping list.");
 });
 function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop();renderExpiry();renderHouse();renderPlan()}
 route(); applyPrefsToForm(); renderAll(); Store.init();

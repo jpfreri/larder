@@ -7,6 +7,7 @@ Larder is a cozy kitchen inventory app. Use it to:
 - **Scan receipt** on Add food. The photo is shrunk to 1600 pixels, Claude reads the food lines, and you check them before anything is saved. Bags, tax, and totals are left out.
 - Plan the week on **Planner**. Add a saved or generated dish to a meal, then fill the shopping list with what you still need. In a household the plan is shared.
 - **Profile** stores your diet, allergies, dislikes, and daily calorie goal. Allergies are hard rules for Chef Claude. A household combines every member's allergies. Recipes and the planner mark conflicts, and Calories shows progress against the goal.
+- **I cooked this** on a recipe or a planner meal confirms each ingredient, converts cups, spoons, and ounces when it can, and logs that meal's calories. Food that runs out can go on the shopping list. **Undo** stays for 10 seconds.
 - Count **calories** and macros for recipes and for the foods you have.
 - Track **water intake** against a daily goal.
 

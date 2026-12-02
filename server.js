@@ -132,6 +132,54 @@ export function missingFromPlan(items, shop, slots) {
   return next;
 }
 
+const MEASURE = {
+  oz: ["weight", 1],
+  lb: ["weight", 16],
+  g: ["weight", 1 / 28.3495],
+  kg: ["weight", 1000 / 28.3495],
+  tsp: ["volume", 1],
+  tbsp: ["volume", 3],
+  cup: ["volume", 48],
+  floz: ["volume", 6],
+};
+
+export function convertQty(qty, fromUnit, toUnit) {
+  if (fromUnit === toUnit) return Number(qty) || 0;
+  const from = MEASURE[fromUnit];
+  const to = MEASURE[toUnit];
+  if (!from || !to || from[0] !== to[0]) return null;
+  return (Number(qty) || 0) * from[1] / to[1];
+}
+
+export function cookDeduction(items, lines) {
+  const before = (Array.isArray(items) ? items : []).map((item) => ({ ...item }));
+  const next = before.map((item) => ({ ...item }));
+  const ask = [];
+  for (const line of Array.isArray(lines) ? lines : []) {
+    const item = next.find((row) => String(row.id) === String(line?.itemId));
+    if (!item) {
+      ask.push({ itemId: line?.itemId, name: line?.name || "item" });
+      continue;
+    }
+    const take = convertQty(line?.qty, line?.unit || item.unit, item.unit);
+    if (take == null || !Number.isFinite(take)) {
+      ask.push({ itemId: item.id, name: item.name, haveUnit: item.unit, qty: line?.qty, unit: line?.unit });
+      continue;
+    }
+    item.qty = Math.round((Number(item.qty) - take) * 1000) / 1000;
+  }
+  if (ask.length) return { ok: false, ask };
+  const kept = [];
+  const removed = [];
+  for (const item of next) {
+    if (Number(item.qty) <= 0.001) {
+      const prior = before.find((row) => String(row.id) === String(item.id));
+      removed.push({ id: item.id, name: item.name, unit: item.unit, qty: Number(prior?.qty) || 1 });
+    } else kept.push(item);
+  }
+  return { ok: true, items: kept, removed, before };
+}
+
 export function flaggedItems(items, days, now = new Date()) {
   return (Array.isArray(items) ? items : [])
     .filter((item) => Number(item?.qty) > 0 && expiryFlag(item.expires, days, now))
@@ -1038,6 +1086,52 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     slot.kitchen.shop = missingFromPlan(slot.kitchen.items, slot.kitchen.shop, planSlots(slot.kitchen.plan));
     await slot.save();
     res.json(slot.kitchen.shop);
+  });
+
+  const cookUndos = new Map();
+
+  app.post("/api/cook", async (req, res) => {
+    const slot = await collectionKitchen(req.user, "items");
+    const result = cookDeduction(slot.kitchen.items, req.body?.lines);
+    if (!result.ok) return res.status(409).json({ ask: result.ask });
+    const entry = {
+      id: randomUUID(),
+      date: new Date().toISOString().slice(0, 10),
+      name: text(req.body?.title) || "Cooked meal",
+      kcal: Math.round(Number(req.body?.kcal) || 0),
+      servings: Math.max(1, Number(req.body?.servings) || 1),
+      at: Date.now(),
+    };
+    slot.kitchen.items = result.items;
+    if (slot.shared) {
+      await slot.save();
+      const personal = await readKitchen(req.user.id);
+      personal.log.push(entry);
+      await writeKitchen(req.user.id, personal);
+    } else {
+      slot.kitchen.log.push(entry);
+      await slot.save();
+    }
+    cookUndos.set(String(req.user.id), { items: result.before, logId: entry.id });
+    res.json({ removed: result.removed, log: entry });
+  });
+
+  app.post("/api/cook/undo", async (req, res) => {
+    const snap = cookUndos.get(String(req.user.id));
+    if (!snap) return res.status(404).json({ message: "Nothing to undo." });
+    const slot = await collectionKitchen(req.user, "items");
+    slot.kitchen.items = snap.items;
+    if (slot.shared) {
+      await slot.save();
+      const personal = await readKitchen(req.user.id);
+      personal.log = personal.log.filter((entry) => entry.id !== snap.logId);
+      await writeKitchen(req.user.id, personal);
+    } else {
+      slot.kitchen.log = slot.kitchen.log.filter((entry) => entry.id !== snap.logId);
+      await slot.save();
+    }
+    cookUndos.delete(String(req.user.id));
+    res.json({ ok: true });
   });
 
   app.post("/api/:col", async (req, res) => {
