@@ -907,18 +907,20 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 20000) {
       return res.status(400).json({ code: "bad_request", error: "Missing or too-long recipe request." });
     }
-    if (!process.env.ANTHROPIC_API_KEY) {
+    if (!process.env.ANTHROPIC_API_KEY && !options.chef) {
       return res.status(503).json({ code: "no_key", error: "Add ANTHROPIC_API_KEY to the .env file and restart the server." });
     }
+    const rules = await dietaryRules(req.user);
+    const fullPrompt = rules ? prompt + "\n\n" + rules : prompt;
     try {
-      const response = await getClient().beta.messages.parse({
+      const response = await (options.chef || getClient()).beta.messages.parse({
         model: MODEL,
         max_tokens: 16000,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
         output_config: { effort: "medium", format: betaZodOutputFormat(Menu) },
         system: SYSTEM,
-        messages: [{ role: "user", content: prompt }],
+        messages: [{ role: "user", content: fullPrompt }],
       });
       if (response.stop_reason === "refusal") {
         return res.status(422).json({ code: "refused", error: "Chef Claude can't help with that request. Try rewording it." });
@@ -976,6 +978,29 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
       res.status(502).json({ error: "That photo couldn't be read." });
     }
   });
+
+  async function dietaryRules(user) {
+    const house = await activeHouse(user);
+    const accounts = house ? await readAccounts() : [user];
+    const members = house ? accounts.filter((account) => (house.memberIds || []).some((id) => sameId(id, account.id))) : [user];
+    const allergies = [];
+    const diets = [];
+    const dislikes = [];
+    for (const member of members) {
+      const kitchen = await readKitchen(member.id);
+      const prefs = kitchen.prefs || {};
+      for (const name of [].concat(prefs.allergies || [])) if (String(name || "").trim()) allergies.push(String(name).trim());
+      if (String(prefs.allergyNote || "").trim()) allergies.push(String(prefs.allergyNote).trim());
+      if (String(prefs.dislikes || "").trim()) dislikes.push(String(prefs.dislikes).trim());
+      if (prefs.diet && prefs.diet !== "none" && prefs.diet !== "any") diets.push(String(prefs.diet));
+    }
+    const lines = [];
+    const uniqueAllergies = [...new Set(allergies)];
+    if (uniqueAllergies.length) lines.push("Hard rules: never include " + uniqueAllergies.join(", ") + ".");
+    if (diets.length) lines.push("Diet: " + [...new Set(diets)].join(", ") + ".");
+    if (dislikes.length) lines.push("Dislikes: never include " + dislikes.join(", ") + ".");
+    return lines.join("\n");
+  }
 
   async function planKitchen(user) {
     const house = await activeHouse(user);

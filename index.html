@@ -1567,6 +1567,7 @@ table.log td.r, table.log th.r { text-align: right; }
     <a href="#recipes" data-tab="recipes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 14c-2.5 0-4-1.8-4-4s2-4 4.5-3.6C8.3 4.4 10 3 12 3s3.7 1.4 4.5 3.4C19 6 21 7.8 21 10s-1.5 4-4 4"/><path d="M7 14h10v5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z"/></svg><span>Recipes</span></a>
     <a href="#planner" data-tab="planner"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Planner</span></a>
     <a href="#calories" data-tab="calories"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5.5 1 1 1.5 2 1.5 3 1.5-1.5 2-4 1.5-7.5z"/></svg><span>Calories</span></a>
+    <a href="#profile" data-tab="profile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 19a7 7 0 0 1 14 0"/></svg><span>Profile</span></a>
     <a href="#shopping" data-tab="shopping"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h15l-1.6 9.2a2 2 0 0 1-2 1.6H9.2a2 2 0 0 1-2-1.6z"/><path d="M6 7 5 4H2"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>Shopping List</span></a>
     <a href="#admin" data-tab="admin" id="adminTab" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.2"/><path d="M16 19c.2-1.6 1.2-3 3.2-3.8"/></svg><span>Admin</span></a>
   </nav>
@@ -1630,7 +1631,7 @@ table.log td.r, table.log th.r { text-align: right; }
       <aside class="panel" id="prefsPanel">
         <h2>Your preferences</h2>
         <label class="field"><span>Diet</span>
-          <select id="pDiet"><option value="any">No restriction</option><option value="pescatarian">Pescatarian</option><option value="vegetarian">Vegetarian</option><option value="vegan">Vegan</option></select></label>
+          <select id="pDiet"><option value="none">None</option><option value="pescatarian">Pescatarian</option><option value="vegetarian">Vegetarian</option><option value="vegan">Vegan</option><option value="keto">Keto</option><option value="gluten-free">Gluten-free</option><option value="dairy-free">Dairy-free</option></select></label>
         <div class="field"><span>Meal</span><div class="chips" id="pMeal"></div></div>
         <div class="field"><span>Cuisines you like</span><div class="chips" id="pCuisine"></div></div>
         <label class="field"><span>Avoid (allergies, dislikes)</span><input type="text" id="pAvoid" placeholder="e.g. mushrooms, peanut"></label>
@@ -1730,6 +1731,21 @@ table.log td.r, table.log th.r { text-align: right; }
         <div class="chart" id="handChart"></div>
       </div>
     </div>
+  </section>
+
+  <!-- PROFILE -->
+  <section id="view-profile" data-view="profile" hidden>
+    <form id="profileForm" class="panel stack">
+      <h2>Dietary profile</h2>
+      <p class="hint" style="margin:0">Chef Claude treats allergies as hard rules. In a household, everyone's allergies are combined.</p>
+      <label class="field"><span>Diet</span>
+        <select id="profileDiet"><option value="none">None</option><option value="vegetarian">Vegetarian</option><option value="vegan">Vegan</option><option value="pescatarian">Pescatarian</option><option value="keto">Keto</option><option value="gluten-free">Gluten-free</option><option value="dairy-free">Dairy-free</option></select></label>
+      <div class="field"><span>Allergies</span><div class="chips" id="allergyChecks"></div></div>
+      <label class="field"><span>Other allergies</span><input type="text" id="allergyNote" placeholder="e.g. mustard" autocomplete="off"></label>
+      <label class="field"><span>Dislikes</span><input type="text" id="dislikes" placeholder="e.g. mushrooms, olives" autocomplete="off"></label>
+      <label class="field"><span>Daily calorie goal</span><input type="number" id="profileGoal" min="800" max="6000" step="50"></label>
+      <button class="btn primary" type="submit">Save profile</button>
+    </form>
   </section>
 
   <!-- SHOPPING LIST -->
@@ -2144,7 +2160,8 @@ const RECIPES = [
 ];
 const CUISINES = ["American","Italian","Mexican","Asian","Indian","Mediterranean"];
 const MEALS = ["Breakfast","Lunch","Dinner","Snack"];
-const DIET_RANK = {any:0,pescatarian:1,vegetarian:2,vegan:3};
+const DIET_RANK = {any:0,none:0,pescatarian:1,vegetarian:2,vegan:3,"gluten-free":0,"dairy-free":0,keto:0};
+const ALLERGENS = ["peanuts","tree nuts","milk","eggs","wheat","soy","fish","shellfish","sesame"];
 const CAT_DIET = {meat:0,fish:1,egg:2,dairy:2,honey:2,plant:3};
 
 /* ---------- helpers ---------- */
@@ -2619,7 +2636,19 @@ $("#itemForm").addEventListener("submit",async e=>{
 });
 
 /* ---------- recipes ---------- */
-function prefs(){const p=state.prefs||{};const days=Number(p.expiryDays);return {diet:p.diet||"any",meals:p.meals||[],cuisines:p.cuisines||[],avoid:p.avoid||"",maxKcal:Number(p.maxKcal)||0,maxMin:Number(p.maxMin)||0,servings:Number(p.servings)||2,onlyReady:!!p.onlyReady,goal:Number(p.goal)||2000,waterGoal:Number(p.waterGoal)||64,expiryDays:Number.isFinite(days)&&days>=0?days:3,useItUp:!!p.useItUp}}
+function prefs(){const p=state.prefs||{};const days=Number(p.expiryDays);const diet=p.diet==="any"||!p.diet?"none":p.diet;return {diet,meals:p.meals||[],cuisines:p.cuisines||[],avoid:p.avoid||"",allergies:Array.isArray(p.allergies)?p.allergies:[],allergyNote:p.allergyNote||"",dislikes:p.dislikes||"",maxKcal:Number(p.maxKcal)||0,maxMin:Number(p.maxMin)||0,servings:Number(p.servings)||2,onlyReady:!!p.onlyReady,goal:Number(p.goal)||2000,waterGoal:Number(p.waterGoal)||64,expiryDays:Number.isFinite(days)&&days>=0?days:3,useItUp:!!p.useItUp}}
+function profileHits(names){
+  const p=prefs(), blob=names.map(norm).join(" ");
+  const hits=[];
+  const terms=[...p.allergies];
+  if(p.allergyNote) terms.push(...p.allergyNote.split(","));
+  if(p.dislikes) terms.push(...p.dislikes.split(","));
+  for(const term of terms.map(t=>norm(t)).filter(t=>t.length>2)) if(blob.includes(term)) hits.push(term);
+  if(p.diet==="dairy-free"&&/\b(milk|cheese|butter|yogurt|cream)\b/.test(blob)) hits.push("dairy");
+  if(p.diet==="gluten-free"&&["wheat","bread","pasta","flour","tortilla","barley","rye"].some(w=>blob.includes(w))) hits.push("gluten");
+  if(p.diet==="keto"&&["rice","pasta","bread","potato","sugar","tortilla","oat"].some(w=>blob.includes(w))) hits.push("not keto");
+  return [...new Set(hits)];
+}
 function expiryFlag(expires, days){
   if(!expires) return null;
   const limit=Number.isFinite(Number(days))&&Number(days)>=0?Number(days):3;
@@ -2785,9 +2814,11 @@ function recipeCard(r,{ai=false,saved=false,deal=false}={}){
   const role=r.role&&ROLES[r.role]?`<span class="claude-badge ${r.role}">${ROLES[r.role].icon} ${ROLES[r.role].label}</span>`:"";
   const used=prefs().useItUp?usesExpiringNames(r):[];
   const useBadge=used.length?`<span class="pill warn">Uses: ${esc(used.join(", "))}</span>`:"";
+  const conflicts=profileHits((r.ing||[]).map(i=>i.name||""));
+  const warn=conflicts.length?`<span class="pill bad">Conflicts: ${esc(conflicts.join(", "))}</span>`:"";
   const ings=r.ing.map(i=>`<li class="${i.status==="miss"?"miss":i.status==="low"?"low":""}"><span><span class="amt">${esc(ingLine(i,1))}</span> ${esc(ingName(i,1))}${i.opt?' <span class="hint">(optional)</span>':""}</span></li>`).join("");
   return `<article class="rcard${deal?" deal":""}" draggable="true" data-drag="${esc(r.id)}">
-    <div class="rcard-header${ph.cls}" style="${heroVars(r)}">${ph.img}<div class="chip-row">${role}${status}${useBadge}${r.usesSoon?'<span class="pill on">Uses food due soon</span>':""}</div><div class="rcard-header-bg" aria-hidden="true">${heroEmoji(r)}</div><div class="photo-foot">${ph.credit}<span class="photo-kcal">${fmt(r.kcal)} kcal</span></div></div>
+    <div class="rcard-header${ph.cls}" style="${heroVars(r)}">${ph.img}<div class="chip-row">${role}${status}${useBadge}${warn}${r.usesSoon?'<span class="pill on">Uses food due soon</span>':""}</div><div class="rcard-header-bg" aria-hidden="true">${heroEmoji(r)}</div><div class="photo-foot">${ph.credit}<span class="photo-kcal">${fmt(r.kcal)} kcal</span></div></div>
     <div class="rcard-body">
       <h3>${esc(r.title)}</h3>
       <div class="chip-row"><span class="icon-chip">${fmt(r.min)} min</span><span class="icon-chip">${esc(r.cuisine||"")}, ${esc(r.meal||"")}</span><span class="icon-chip kcal">${fmt(r.kcal)} cal</span>${ai?'<span class="icon-chip">Chef Claude</span>':""}</div>
@@ -2819,11 +2850,27 @@ function applyPrefsToForm(){
   if(a!==$("#pServings"))$("#pServings").value=p.servings; $("#pOnlyReady").checked=p.onlyReady;
   if(a!==$("#goal"))$("#goal").value=p.goal; if(a!==$("#waterGoal"))$("#waterGoal").value=p.waterGoal;
   if(a!==$("#expiryDays"))$("#expiryDays").value=p.expiryDays; $("#useItUp").checked=p.useItUp;
+  const dietSel=p.diet==="any"?"none":p.diet; if($("#pDiet").querySelector(`option[value="${dietSel}"]`)) $("#pDiet").value=dietSel;
+  if($("#profileDiet")) $("#profileDiet").value=dietSel==="any"?"none":dietSel;
+  if(a!==$("#allergyNote")&&$("#allergyNote")) $("#allergyNote").value=p.allergyNote;
+  if(a!==$("#dislikes")&&$("#dislikes")) $("#dislikes").value=p.dislikes;
+  if(a!==$("#profileGoal")&&$("#profileGoal")) $("#profileGoal").value=p.goal;
+  document.querySelectorAll("#allergyChecks input").forEach(box=>{box.checked=p.allergies.includes(box.value)});
   $("#pMeal").querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",p.meals.includes(c.dataset.v)));
   $("#pCuisine").querySelectorAll(".chip").forEach(c=>c.setAttribute("aria-pressed",p.cuisines.includes(c.dataset.v)));
 }
 let prefT; const savePref=(k,v)=>{state.prefs={...state.prefs,[k]:v};renderRecipes();renderCalories();renderInventory();renderExpiry();clearTimeout(prefT);prefT=setTimeout(()=>Store.setPrefs({}),500)};
-$("#pDiet").addEventListener("change",e=>savePref("diet",e.target.value));
+$("#pDiet").addEventListener("change",e=>{savePref("diet",e.target.value); if($("#profileDiet")) $("#profileDiet").value=e.target.value});
+$("#allergyChecks").innerHTML=ALLERGENS.map(name=>`<label class="chip"><input type="checkbox" value="${esc(name)}"> ${esc(name)}</label>`).join("");
+$("#profileForm").addEventListener("submit",e=>{
+  e.preventDefault();
+  const allergies=[...$("#allergyChecks").querySelectorAll("input:checked")].map(box=>box.value);
+  const allergyNote=$("#allergyNote").value.trim(), dislikes=$("#dislikes").value.trim();
+  const diet=$("#profileDiet").value;
+  Store.setPrefs({diet,allergies,allergyNote,dislikes,goal:Number($("#profileGoal").value)||2000,avoid:[...allergies,allergyNote,dislikes].filter(Boolean).join(", ")});
+  $("#pDiet").value=diet;
+  toast("Profile saved.");
+});
 $("#pAvoid").addEventListener("input",e=>savePref("avoid",e.target.value));
 $("#pMaxKcal").addEventListener("input",e=>savePref("maxKcal",Number(e.target.value)||0));
 $("#pMaxMin").addEventListener("input",e=>savePref("maxMin",Number(e.target.value)||0));
@@ -2934,8 +2981,10 @@ function assignRoles(list){
 function chefPrompt(p,stock,note,have,expiringNames){
   const must=(expiringNames||[]).filter(Boolean);
   const useIt=p.useItUp&&must.length?`\nUse it up first. The inventory below lists expiring foods before the rest. Every dish must use at least one of: ${must.join(", ")}.\n`:"";
+  const hard=[...p.allergies]; if(p.allergyNote) hard.push(p.allergyNote);
+  const rules=hard.filter(Boolean).length?`\nHard rules: never include ${hard.filter(Boolean).join(", ")}.\n`:"";
   return `You are Chef Claude, a cheerful home-cooking assistant for a US kitchen. Create dishes that use mainly the food this household already has. Prefer ingredients whose use-by date is soonest. Salt, pepper, water, cooking oil spray and dried spices are always available.
-${useIt}
+${rules}${useIt}
 Inventory:
 ${stock}
 
@@ -3572,7 +3621,7 @@ $("#adminDeleteForm").addEventListener("submit",async e=>{
 });
 
 /* ---------- routing ---------- */
-const TABS=["inventory","recipes","planner","calories","shopping"];
+const TABS=["inventory","recipes","planner","calories","shopping","profile"];
 let routed="";
 function route(){
   if(state.mode==="loading"){ document.querySelectorAll("[data-view]").forEach(v=>v.hidden=true); return }
@@ -3695,7 +3744,8 @@ function renderPlan(){
     const cells=PLAN_MEALS.map(([meal,mealLabel])=>{
       const key=day+"-"+meal, slot=slots[key];
       const caption=label+" "+date.getDate()+" · "+mealLabel;
-      const inner=slot?`<strong>${esc(slot.title)}</strong><label class="field"><span>Servings</span><input type="number" min="1" max="12" data-plan-serv="${key}" value="${Number(slot.servings)||1}"></label><button type="button" class="linkish" data-plan-clear="${key}">Clear</button>`:`<span class="hint">Drop a recipe</span>`;
+      const slotHits=slot?profileHits((slot.ingredients||[]).map(i=>i.name||"")):[];
+      const inner=slot?`<strong>${esc(slot.title)}</strong>${slotHits.length?`<span class="pill bad">Conflicts: ${esc(slotHits.join(", "))}</span>`:""}<label class="field"><span>Servings</span><input type="number" min="1" max="12" data-plan-serv="${key}" value="${Number(slot.servings)||1}"></label><button type="button" class="linkish" data-plan-clear="${key}">Clear</button>`:`<span class="hint">Drop a recipe</span>`;
       return `<div class="plan-slot" data-plan-slot="${key}" data-label="${esc(caption)}">${inner}</div>`;
     }).join("");
     return `<div class="plan-day">${label}<small>${date.getDate()}</small></div>`+cells;
