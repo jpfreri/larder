@@ -1,12 +1,12 @@
 # Resources used
 
-December 1, 2026
+December 2, 2026
 
 This file lists the AI tools, services, libraries, and other resources used to build Larder. It was written from `server.js`, `index.html`, `package.json`, `package-lock.json`, `README.md`, `.env.example`, and `gemini-design-prompt.md`. Nothing from `.env` is included. Items marked **(verify)** are not stated outright in those files.
 
 ## 1. Project overview
 
-Larder is a home kitchen app for the food in the pantry, fridge, and freezer, with quantities and use-by dates. Each person signs in to their own kitchen. An admin account can see who has signed up. Chef Claude generates recipes from that inventory, and the Shopping List collects ingredients those recipes need that are not already on hand. The same app tracks calories and macros, water intake, and barcode lookup so a package can be added to the kitchen or logged as eaten.
+Larder is a home kitchen app for the food in the pantry, fridge, and freezer, with quantities and use-by dates. Each person signs in to their own kitchen. An admin account can see who has signed up. Chef Claude generates recipes from that inventory, and the Shopping List collects ingredients those recipes need that are not already on hand. The same app tracks calories and macros, water intake, and barcode lookup so a package can be added to the kitchen or logged as eaten. The page also has Planner, Profile, and Stats tabs. Planner holds a weekly meal plan. Profile stores diet and allergies. Stats compares food used with food thrown out.
 
 ## 2. AI tools used to build the project
 
@@ -16,7 +16,7 @@ These are the tools used while making the project, not the model the running app
 | --- | --- | --- | --- |
 | Claude (Anthropic), through Claude Code / claude.ai projects | AI assistant | Planned and wrote the original app (server, UI, recipe generation, barcode feature), ran it locally, made backups and checkpoints, and wrote prompts for the other tools. | [claude.ai](https://claude.ai) · [Claude Code](https://docs.anthropic.com/en/docs/claude-code) **(verify the exact product page)** |
 | Google Gemini | AI assistant | Produced the initial UI design file and direction (`gemini-design-prompt.md`, `larder-design.css`) and generated the Pantry L logo and lockup (`assets/larder-logos.jpg`). | [gemini.google.com](https://gemini.google.com) **(verify)** |
-| Cursor | AI code editor | Redesigned the GUI (fridge, pantry, and freezer outlines, layout and scrollbar fixes, header logo), removed the voice feature, added the Shopping List page, and added sign-in with per-person kitchens and an Admin tab. | [cursor.com](https://cursor.com) |
+| Cursor | AI code editor | Redesigned the GUI (fridge, pantry, and freezer outlines, layout and scrollbar fixes, header logo), removed the voice feature, added the Shopping List page, added sign-in with per-person kitchens and an Admin tab, and added the Planner, Profile, and Stats tabs. | [cursor.com](https://cursor.com) |
 
 The repo contains `checkpoints/` (including `checkpoints/2026-11-20-barcode/`) and `backup-2026-12-01-before-cursor/`. `README.md` still describes a voice assistant and `POST /api/assistant`. The current `server.js` and `index.html` do not include that route or browser speech recognition.
 
@@ -34,6 +34,10 @@ The recipes screen calls the local route `POST /api/chef`. `server.js` then call
 - The HTTP URL of Anthropic's API is not written in `server.js`. The SDK sends the request. **(verify)** [Anthropic messages API](https://docs.anthropic.com/en/api/messages)
 
 The key is read from the environment as `ANTHROPIC_API_KEY` (see `.env.example`). The app does not embed the key.
+
+### Anthropic Claude vision (receipts)
+
+**Scan receipt** calls `POST /api/receipt`. The page shrinks the photo to at most 1600 pixels and sends JPEG base64. `server.js` calls the same model and the same `client.beta.messages.parse` method, with an image content block plus a text instruction. Zod schema `ReceiptItem` checks each line (`name`, `quantity`, `unit`, `storage`, `estimatedUseByDays`, `calories`, and an optional `price`). The page shows those lines for confirmation before saving. Bags, tax, and totals are dropped. This is Claude vision: the request includes the photo, not only text.
 
 `chefPrompt()` in `index.html` builds the user message. It includes an `Inventory:` block, one line per item that still has quantity: name, US quantity, location, and use-by date when there is one. It also sends diet, meals, cuisines, foods to avoid, calorie and time limits, servings, and an optional note. The prompt asks for at least three dishes (low calorie, high calorie, best macros), US amounts, 6 to 10 steps, an emoji, and a `photo_query`. The server returns the parsed recipes. The page then computes calories and assigns the Low calorie, High calorie, and Best macros badges itself (`assignRoles`). Generating recipes also updates the shopping list with missing ingredients.
 
@@ -62,7 +66,7 @@ Versions below are the ones pinned in `package-lock.json`. `package.json` declar
 | Node.js | Runtime | Runs `server.js`. Start script: `node --env-file-if-exists=.env server.js`. | [nodejs.org](https://nodejs.org) |
 | express 5.3.0 | Server library | HTTP server, JSON body parsing, and the `/api` routes. | [expressjs.com](https://expressjs.com) |
 | @anthropic-ai/sdk 1.8.0 | API client | Chef Claude requests (`beta.messages.parse`). | [github.com/anthropics/anthropic-sdk-typescript](https://github.com/anthropics/anthropic-sdk-typescript) |
-| zod 4.6.7 | Schema library | Recipe JSON shape (`Menu`, `Dish`, `Ingredient`) for structured output. | [zod.dev](https://zod.dev) |
+| zod 4.6.7 | Schema library | Recipe JSON shape (`Menu`, `Dish`, `Ingredient`) and receipt lines (`ReceiptItem`) for structured output. | [zod.dev](https://zod.dev) |
 | bcrypt 6.0.0 | Password hashing library | Hashes account passwords with `SALT_ROUNDS = 10` in `server.js`. Hashes are stored in `data/accounts.json` and are not sent back to the browser. Sessions are random tokens in `data/sessions.json`, not JWTs, so jsonwebtoken is not used. | [github.com/kelektiv/node.bcrypt.js](https://github.com/kelektiv/node.bcrypt.js) |
 | supertest 7.3.2 | Test library (devDependency) | HTTP checks in `test/users-auth.test.js`, run with `npm test` (`node --test`). | [github.com/ladjs/supertest](https://github.com/ladjs/supertest) |
 | jsdom 31.0.1 | Test library (devDependency) | Loads `index.html` in `test/sign-out-form.test.js` to check that Sign out clears the form and the previous kitchen. | [github.com/jsdom/jsdom](https://github.com/jsdom/jsdom) |
@@ -97,7 +101,7 @@ Front-end resources that are not npm packages:
 
 ## 7. How AI was used
 
-I started from the idea of a pantry, fridge, and freezer inventory that could suggest recipes and track calories. Claude, through Claude Code and claude.ai projects, planned and wrote the original server, the single-page UI, Chef Claude, and barcode lookup, and it made the checkpoints and backups in this folder. I then used the brief in `gemini-design-prompt.md` with Google Gemini for the cozy kitchen design direction and, later, the Pantry L logo sheet. In Cursor I iterated on the GUI with prompts and screenshots: appliance outlines, layout and scrollbar fixes, the header lockup, removing voice, and adding the Shopping List. I reviewed and tested those changes in the browser. This document was written last, from the files in the project, so the list matches what the code actually calls.
+I started from the idea of a pantry, fridge, and freezer inventory that could suggest recipes and track calories. Claude, through Claude Code and claude.ai projects, planned and wrote the original server, the single-page UI, Chef Claude, and barcode lookup, and it made the checkpoints and backups in this folder. I then used the brief in `gemini-design-prompt.md` with Google Gemini for the cozy kitchen design direction and, later, the Pantry L logo sheet. In Cursor I iterated on the GUI with prompts and screenshots: appliance outlines, layout and scrollbar fixes, the header lockup, removing voice, adding the Shopping List, and adding the Planner, Profile, and Stats tabs. I reviewed and tested those changes in the browser. This document was written last, from the files in the project, so the list matches what the code actually calls.
 
 ## 8. Add anything else here
 

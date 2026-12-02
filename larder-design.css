@@ -383,6 +383,8 @@ main .wrap {
 .house-members { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
 .house-members li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .receipt-row { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: end; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.stats-chart { max-width: 280px; }
+.stats-chart text { fill: var(--ink); font-family: inherit; }
 .receipt-row .grid2 { flex: 1; }
 .expiry-banner { display: grid; gap: 8px; }
 .expiry-banner ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }

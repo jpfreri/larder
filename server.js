@@ -59,7 +59,7 @@ const safeId = (v) => (typeof v === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(v
 const text = (v) => (typeof v === "string" ? v.trim() : "");
 
 function emptyKitchen() {
-  return { items: [], log: [], saved: [], water: [], shop: [], prefs: {} };
+  return { items: [], log: [], saved: [], water: [], shop: [], prefs: {}, history: [] };
 }
 
 export function expiryFlag(expires, days, now = new Date()) {
@@ -193,7 +193,75 @@ function normalizeKitchen(parsed) {
   kitchen.prefs = isPlainObject(parsed.prefs) ? parsed.prefs : {};
   kitchen.householdId = typeof parsed.householdId === "string" ? parsed.householdId : "";
   kitchen.plan = isPlainObject(parsed.plan) ? parsed.plan : { week: "", slots: {} };
+  kitchen.history = Array.isArray(parsed.history) ? parsed.history : [];
   return kitchen;
+}
+
+function utcMonday(date) {
+  const day = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  day.setUTCDate(day.getUTCDate() - ((day.getUTCDay() + 6) % 7));
+  return day;
+}
+
+function statsDay(date) {
+  return date.toISOString().slice(0, 10);
+}
+
+function inStatsRange(dateStr, range, now) {
+  if (range === "all") return true;
+  if (typeof dateStr !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  if (range === "month") return dateStr.slice(0, 7) === statsDay(now).slice(0, 7);
+  const start = utcMonday(now);
+  const end = new Date(start);
+  end.setUTCDate(end.getUTCDate() + 6);
+  return dateStr >= statsDay(start) && dateStr <= statsDay(end);
+}
+
+function moneyAmount(value) {
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? Math.round(n * 100) / 100 : 0;
+}
+
+export function zeroWasteStreak(history, now = new Date()) {
+  const rows = Array.isArray(history) ? history : [];
+  const dates = rows.map((row) => row?.date).filter((day) => typeof day === "string" && /^\d{4}-\d{2}-\d{2}$/.test(day)).sort();
+  if (!dates.length) return 0;
+  let cursor = utcMonday(now);
+  const first = utcMonday(new Date(dates[0] + "T00:00:00Z"));
+  let streak = 0;
+  while (cursor >= first) {
+    const start = statsDay(cursor);
+    const end = new Date(cursor);
+    end.setUTCDate(end.getUTCDate() + 6);
+    const threw = rows.some((row) => row?.reason === "threw" && row.date >= start && row.date <= statsDay(end));
+    if (threw) break;
+    streak += 1;
+    cursor = new Date(cursor);
+    cursor.setUTCDate(cursor.getUTCDate() - 7);
+  }
+  return streak;
+}
+
+export function statsSummary(history, log, range, now = new Date(), takeout = 15) {
+  const window = ["week", "month", "all"].includes(range) ? range : "week";
+  const events = (Array.isArray(history) ? history : []).filter((row) => inStatsRange(row?.date, window, now));
+  const meals = (Array.isArray(log) ? log : []).filter((row) => inStatsRange(row?.date, window, now));
+  const rate = Number.isFinite(Number(takeout)) && Number(takeout) >= 0 ? Number(takeout) : 15;
+  const wastedEvents = events.filter((row) => row?.reason === "threw");
+  const counts = new Map();
+  for (const row of wastedEvents) {
+    const name = text(row.item) || "Item";
+    counts.set(name, (counts.get(name) || 0) + 1);
+  }
+  return {
+    used: events.filter((row) => row?.reason === "used").length,
+    wasted: wastedEvents.length,
+    moneyWasted: moneyAmount(wastedEvents.reduce((sum, row) => sum + moneyAmount(row?.price), 0)),
+    moneySaved: moneyAmount(meals.length * rate),
+    mostWasted: [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([name, count]) => ({ name, count })),
+    streak: zeroWasteStreak(history, now),
+    takeout: rate,
+  };
 }
 
 function publicUser(user, token) {
@@ -245,6 +313,7 @@ const ReceiptItem = z.object({
   storage: z.enum(["fridge", "pantry", "freezer"]),
   estimatedUseByDays: z.number().int().nonnegative(),
   calories: z.number().nonnegative(),
+  price: z.number().nonnegative().optional(),
 });
 const ReceiptList = z.array(ReceiptItem);
 const NON_FOOD_LINE = /^(plastic bag|bags?|sales tax|tax|vat|subtotal|grand total|total|amount due|change|discount|bottle deposit|fee|fees)$/i;
@@ -795,14 +864,16 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     let items = personal.items;
     let shop = personal.shop;
     let plan = personal.plan;
+    let history = personal.history;
     if (house) {
       const shared = await readHouseholdKitchen(house.id);
       items = shared.items;
       shop = shared.shop;
       plan = shared.plan;
+      history = shared.history;
     }
     res.json({
-      items, log: personal.log, saved: personal.saved, water: personal.water, shop, prefs: personal.prefs, plan, invites,
+      items, log: personal.log, saved: personal.saved, water: personal.water, shop, prefs: personal.prefs, plan, history, invites,
       household: house ? presentHouse(house, accounts) : null,
     });
   });
@@ -817,10 +888,12 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     shared.items = personal.items;
     shared.shop = personal.shop;
     shared.plan = personal.plan;
+    shared.history = personal.history;
     await writeHouseholdKitchen(id, shared);
     personal.items = [];
     personal.shop = [];
     personal.plan = { week: "", slots: {} };
+    personal.history = [];
     personal.householdId = id;
     await writeKitchen(req.user.id, personal);
     const house = { id, name, ownerId: req.user.id, memberIds: [req.user.id], invites: [] };
@@ -1014,7 +1087,7 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
           role: "user",
           content: [
             { type: "image", source: { type: "base64", media_type: mediaType, data: image } },
-            { type: "text", text: "Read this grocery receipt. Return JSON {\"items\":[{\"name\":string,\"quantity\":number,\"unit\":string,\"storage\":\"fridge\"|\"pantry\"|\"freezer\",\"estimatedUseByDays\":number,\"calories\":number}]}. quantity is the amount bought, unit is a US kitchen unit, storage is where it belongs, estimatedUseByDays is a whole number, calories is the total for that line. Skip non-food lines such as bags, tax, and totals." },
+            { type: "text", text: "Read this grocery receipt. Return JSON {\"items\":[{\"name\":string,\"quantity\":number,\"unit\":string,\"storage\":\"fridge\"|\"pantry\"|\"freezer\",\"estimatedUseByDays\":number,\"calories\":number,\"price\":number}]}. quantity is the amount bought, unit is a US kitchen unit, storage is where it belongs, estimatedUseByDays is a whole number, calories is the total for that line. price is the line price in dollars when the receipt shows one; omit price when it does not. Skip non-food lines such as bags, tax, and totals." },
           ],
         }],
       });
@@ -1132,6 +1205,35 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     }
     cookUndos.delete(String(req.user.id));
     res.json({ ok: true });
+  });
+
+  app.post("/api/items/:id/discard", async (req, res) => {
+    const reason = req.body?.reason;
+    if (!["used", "threw", "other"].includes(reason)) return res.status(400).json({ message: "Pick why this food is leaving." });
+    const slot = await collectionKitchen(req.user, "items");
+    const item = slot.kitchen.items.find((row) => row.id === req.params.id);
+    if (!item) return res.status(404).json({ error: "Not found." });
+    const price = moneyAmount(item.price);
+    slot.kitchen.history.push({
+      id: randomUUID(),
+      item: item.name,
+      qty: Number(item.qty) || 0,
+      unit: item.unit || "",
+      reason,
+      date: new Date().toISOString().slice(0, 10),
+      ...(price > 0 ? { price } : {}),
+    });
+    slot.kitchen.items = slot.kitchen.items.filter((row) => row.id !== item.id);
+    await slot.save();
+    res.json({ ok: true });
+  });
+
+  app.get("/api/stats", async (req, res) => {
+    const range = ["week", "month", "all"].includes(req.query.range) ? req.query.range : "week";
+    const slot = await collectionKitchen(req.user, "items");
+    const personal = slot.shared ? await readKitchen(req.user.id) : slot.kitchen;
+    const takeout = Number(personal.prefs?.takeout);
+    res.json(statsSummary(slot.kitchen.history, personal.log, range, new Date(), Number.isFinite(takeout) && takeout >= 0 ? takeout : 15));
   });
 
   app.post("/api/:col", async (req, res) => {

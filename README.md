@@ -4,10 +4,11 @@ Larder is a cozy kitchen inventory app. Use it to:
 
 - Log what's in your **pantry, fridge and freezer**, with quantities and **use-by dates**. A banner lists food that expires within your reminder window (3 days unless you change it). **Turn on reminders** asks the browser before it notifies you, and it checks once a day while Larder is open. On Recipes, **Use it up first** tells Chef Claude to cook the expiring food first.
 - Get recipe ideas from what you have, using built-in recipes or **Chef Claude**. Chef Claude always gives at least 3 dishes: a low-calorie one, a high-calorie one and a best-macros one.
-- **Scan receipt** on Add food. The photo is shrunk to 1600 pixels, Claude reads the food lines, and you check them before anything is saved. Bags, tax, and totals are left out.
+- **Scan receipt** on Add food. The photo is shrunk to 1600 pixels, Claude vision reads the food lines, and you check them before anything is saved. Bags, tax, and totals are left out. A price is optional.
 - Plan the week on **Planner**. Add a saved or generated dish to a meal, then fill the shopping list with what you still need. In a household the plan is shared.
 - **Profile** stores your diet, allergies, dislikes, and daily calorie goal. Allergies are hard rules for Chef Claude. A household combines every member's allergies. Recipes and the planner mark conflicts, and Calories shows progress against the goal.
 - **I cooked this** on a recipe or a planner meal confirms each ingredient, converts cups, spoons, and ounces when it can, and logs that meal's calories. Food that runs out can go on the shopping list. **Undo** stays for 10 seconds.
+- **Stats** compares food you used with food you threw out for this week, this month, and all time. Deleting an item asks why. Money wasted uses the optional price, and money saved compares meals you cooked with a takeout average that starts at $15.
 - Count **calories** and macros for recipes and for the foods you have.
 - Track **water intake** against a daily goal.
 
@@ -87,7 +88,13 @@ Never commit your `.env` file. It holds your API key and is already in `.gitigno
   | `DELETE /api/:list/:id` | Deletes an entry |
   | `PUT /api/prefs` | Saves preferences |
   | `POST /api/chef` | Asks Chef Claude for dishes |
-  | `POST /api/receipt` | Reads a receipt photo and returns food lines to confirm |
+  | `POST /api/receipt` | Claude vision reads a receipt photo and returns food lines to confirm |
+  | `PUT /api/plan` | Saves the shared or personal meal plan |
+  | `POST /api/plan/shop` | Adds missing planned ingredients to the shopping list |
+  | `POST /api/cook` | Deducts cooked amounts and logs the meal |
+  | `POST /api/cook/undo` | Restores the last cook |
+  | `POST /api/items/:id/discard` | Removes an item and records used, threw out, or other |
+  | `GET /api/stats` | Used, wasted, and money totals for `week`, `month`, or `all` |
   | `POST /api/household` | Start a shared household |
   | `POST /api/household/invite` | Invite a username into your household |
   | `POST /api/household/accept` | Accept a household invite |

@@ -392,6 +392,8 @@ main .wrap {
 .house-members { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 6px; }
 .house-members li { display: flex; gap: 8px; align-items: center; justify-content: space-between; }
 .receipt-row { display: grid; grid-template-columns: auto 1fr; gap: 8px; align-items: end; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.stats-chart { max-width: 280px; }
+.stats-chart text { fill: var(--ink); font-family: inherit; }
 .receipt-row .grid2 { flex: 1; }
 .expiry-banner { display: grid; gap: 8px; }
 .expiry-banner ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
@@ -1568,6 +1570,7 @@ table.log td.r, table.log th.r { text-align: right; }
     <a href="#planner" data-tab="planner"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg><span>Planner</span></a>
     <a href="#calories" data-tab="calories"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5.5 1 1 1.5 2 1.5 3 1.5-1.5 2-4 1.5-7.5z"/></svg><span>Calories</span></a>
     <a href="#profile" data-tab="profile"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3"/><path d="M5 19a7 7 0 0 1 14 0"/></svg><span>Profile</span></a>
+    <a href="#stats" data-tab="stats"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V10M10 19V5M16 19v-7M22 19H2"/></svg><span>Stats</span></a>
     <a href="#shopping" data-tab="shopping"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h15l-1.6 9.2a2 2 0 0 1-2 1.6H9.2a2 2 0 0 1-2-1.6z"/><path d="M6 7 5 4H2"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>Shopping List</span></a>
     <a href="#admin" data-tab="admin" id="adminTab" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.2"/><path d="M16 19c.2-1.6 1.2-3 3.2-3.8"/></svg><span>Admin</span></a>
   </nav>
@@ -1749,6 +1752,21 @@ table.log td.r, table.log th.r { text-align: right; }
     </form>
   </section>
 
+  <!-- STATS -->
+  <section id="view-stats" data-view="stats" hidden>
+    <div class="stack">
+      <div class="row section-head">
+        <h2>Waste and savings</h2>
+        <div class="seg" id="statsRange" role="group" aria-label="Time range">
+          <button type="button" data-range="week" aria-pressed="true">This week</button>
+          <button type="button" data-range="month" aria-pressed="false">This month</button>
+          <button type="button" data-range="all" aria-pressed="false">All time</button>
+        </div>
+      </div>
+      <div class="panel stack" id="statsBody"></div>
+    </div>
+  </section>
+
   <!-- SHOPPING LIST -->
   <section id="view-shop" data-view="shopping" hidden>
     <div class="stack">
@@ -1849,6 +1867,7 @@ table.log td.r, table.log th.r { text-align: right; }
       <label class="field"><span>Quantity</span><input type="number" id="fQty" min="0" step="any" required value="1"></label>
       <label class="field"><span>Unit</span><select id="fUnit"></select></label>
       <label class="field"><span>Calories per oz</span><input type="number" id="fKcal" min="0" step="any" required></label>
+      <label class="field"><span>Price (optional)</span><input type="number" id="fPrice" min="0" step="0.01" placeholder="0.00"></label>
       <label class="field" id="fPieceWrap"><span>Weight of one piece (oz)</span><input type="number" id="fPiece" min="0.05" step="any"></label>
     </div>
     <p class="hint" id="fExpHint" style="margin:0"></p>
@@ -1863,6 +1882,19 @@ table.log td.r, table.log th.r { text-align: right; }
       <button type="button" class="btn" id="fCancel">Cancel</button>
       <button type="submit" class="btn primary" id="fSave">Save</button>
     </div>
+  </form>
+</dialog>
+
+<dialog id="whyDlg">
+  <form id="whyForm">
+    <h2>Why is this leaving?</h2>
+    <p id="whyName" style="margin:0"></p>
+    <div class="row">
+      <button type="button" class="btn" data-why="used">Used it</button>
+      <button type="button" class="btn" data-why="threw">Threw it out</button>
+      <button type="button" class="btn" data-why="other">Other</button>
+    </div>
+    <div class="row" style="justify-content:flex-end"><button type="button" class="btn" id="whyCancel">Cancel</button></div>
   </form>
 </dialog>
 
@@ -2274,7 +2306,7 @@ function burst(emojis){
 
 /* ---------- storage ----------
    claude.ai: shared db capability · standalone server: REST api/ · otherwise: this browser only */
-const state={items:[],log:[],saved:[],water:[],shop:[],prefs:{},plan:{week:"",slots:{}},household:null,invites:[],ready:false,mode:"loading",user:null};
+const state={items:[],log:[],saved:[],water:[],shop:[],prefs:{},plan:{week:"",slots:{}},history:[],household:null,invites:[],ready:false,mode:"loading",user:null};
 const EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function readSession(){ try{ const raw=localStorage.getItem("larder.user"); return raw?JSON.parse(raw):null }catch(e){ return null } }
 function saveSession(user){ state.user=user; try{ localStorage.setItem("larder.user", JSON.stringify(user)) }catch(e){} paintAccount() }
@@ -2288,7 +2320,7 @@ function paintAccount(){
 }
 function wipeKitchen(){
   COLS.forEach(c=>state[c]=[]); state.prefs={}; state.ready=false;
-  state.plan={week:"",slots:{}}; state.household=null; state.invites=[];
+  state.plan={week:"",slots:{}}; state.history=[]; state.household=null; state.invites=[];
   adminRows=[]; aiRecipes=[]; lastAdded=null; scanned=null; pendingScan=null; editing=null;
 }
 function clearStoredKitchen(){
@@ -2388,7 +2420,7 @@ const Store={
     if(!r.ok) throw new Error("Couldn't open your kitchen.");
     const d=await r.json();
     COLS.forEach(c=>state[c]=d[c]||[]); state.prefs=d.prefs||{};
-    state.plan=d.plan||{week:"",slots:{}}; state.household=d.household||null; state.invites=d.invites||[];
+    state.plan=d.plan||{week:"",slots:{}}; state.history=d.history||[]; state.household=d.household||null; state.invites=d.invites||[];
     state.ready=true; applyPrefsToForm(); renderAll(); renderBanner();
   },
   async sync(method,path,body){
@@ -2411,10 +2443,10 @@ const Store={
     this.db.doc("prefs/main").onSnapshot(s=>{state.prefs=s.exists?(s.data()||{}):{};applyPrefsToForm();renderRecipes();renderCalories()},err);
   },
   loadLocal(){
-    try{const raw=localStorage.getItem("larder.v1");if(raw){const d=JSON.parse(raw);COLS.forEach(c=>state[c]=d[c]||[]);state.prefs=d.prefs||{};if(d.plan)state.plan=d.plan}}catch(e){}
+    try{const raw=localStorage.getItem("larder.v1");if(raw){const d=JSON.parse(raw);COLS.forEach(c=>state[c]=d[c]||[]);state.prefs=d.prefs||{};if(d.plan)state.plan=d.plan;state.history=d.history||[]}}catch(e){}
     state.ready=true; applyPrefsToForm(); renderAll(); paintAccount(); route();
   },
-  saveLocal(){try{const data={prefs:state.prefs,plan:state.plan}; for(const c of COLS) data[c]=state[c]; localStorage.setItem("larder.v1",JSON.stringify(data))}catch(e){}},
+  saveLocal(){try{const data={prefs:state.prefs,plan:state.plan,history:state.history}; for(const c of COLS) data[c]=state[c]; localStorage.setItem("larder.v1",JSON.stringify(data))}catch(e){}},
   after(){ if(state.mode==="local") this.saveLocal(); renderAll() },
   async add(col,data){
     if(this.db){try{const ref=await this.db.collection(col).add(data);if(col==="items")lastAdded=ref.id}catch(e){toast(writeErr(e))}return}
@@ -2534,7 +2566,7 @@ function openItem(it){
   $("#fName").value=it?.name||""; $("#fLoc").value=it?.location||(locFilter!=="all"?locFilter:"fridge");
   $("#fQty").value=it?.qty??1; $("#fUnit").value=it?.unit||"oz";
   $("#fKcal").value=it?Math.round((Number(it.kcal100)||0)*0.2835*10)/10:""; $("#fPiece").value=it?.piece?Math.round(it.piece/28.35*100)/100:"";
-  $("#fExp").value=it?.expires||""; expAuto=!it?.expires; $("#fDelete").hidden=!it; $("#fMatch").textContent="";
+  $("#fExp").value=it?.expires||""; expAuto=!it?.expires; $("#fPrice").value=Number(it?.price)>0?it.price:""; $("#fDelete").hidden=!it; $("#fMatch").textContent="";
   syncItemForm(false); dlg.showModal(); if(!it) $("#fName").focus();
 }
 function syncItemForm(fromName){
@@ -2584,6 +2616,7 @@ function showReceipt(items){
         <label class="field"><span>Unit</span><input data-unit value="${esc(receiptUnit(item.unit))}"></label>
         <label class="field"><span>Use within days</span><input data-days type="number" min="0" step="1" value="${Number(item.estimatedUseByDays)||0}"></label>
         <label class="field"><span>Calories</span><input data-cal type="number" min="0" step="any" value="${Number(item.calories)||0}"></label>
+        <label class="field"><span>Price (optional)</span><input data-price type="number" min="0" step="0.01" value="${Number(item.price)>0?Number(item.price):""}" placeholder="0.00"></label>
       </div>`;
     row.querySelector("[data-storage]").value=["fridge","pantry","freezer"].includes(item.storage)?item.storage:"pantry";
     rows.append(row);
@@ -2633,7 +2666,8 @@ $("#receiptForm").addEventListener("submit",async e=>{
     const unit=receiptUnit(row.querySelector("[data-unit]").value);
     const calories=Number(row.querySelector("[data-cal]").value)||0;
     const kcal=receiptKcal(qty, unit, calories);
-    await Store.add("items",{name,location:row.querySelector("[data-storage]").value,qty,unit,fullQty:qty,expires:receiptDate(row.querySelector("[data-days]").value),kcal100:kcal.kcal100,piece:kcal.piece,addedAt:Date.now()});
+    const price=Number(row.querySelector("[data-price]").value);
+    await Store.add("items",{name,location:row.querySelector("[data-storage]").value,qty,unit,fullQty:qty,expires:receiptDate(row.querySelector("[data-days]").value),kcal100:kcal.kcal100,piece:kcal.piece,addedAt:Date.now(),...(Number.isFinite(price)&&price>0?{price:Math.round(price*100)/100}:{})});
   }
   $("#receiptDlg").close();
   if($("#itemDlg").open) $("#itemDlg").close();
@@ -2641,13 +2675,31 @@ $("#receiptForm").addEventListener("submit",async e=>{
   renderInventory();
 });
 $("#fCancel").addEventListener("click",()=>dlg.close());
-$("#fDelete").addEventListener("click",async()=>{if(editing){await Store.remove("items",editing.id);toast("Deleted "+editing.name)}dlg.close()});
+$("#fDelete").addEventListener("click",()=>{ if(!editing) return; $("#whyName").textContent=editing.name; $("#whyDlg").showModal(); });
+$("#whyCancel").addEventListener("click",()=>$("#whyDlg").close());
+$("#whyForm").addEventListener("click",async e=>{
+  const reason=e.target.closest("[data-why]")?.dataset.why;
+  if(!reason||!editing) return;
+  const item=editing;
+  $("#whyDlg").close(); dlg.close();
+  if(state.mode==="api"){
+    const r=await authFetch("api/items/"+encodeURIComponent(item.id)+"/discard",{method:"POST", body:JSON.stringify({reason})});
+    const data=await r.json().catch(()=>({}));
+    if(!r.ok){ toast(data.message||data.error||"Couldn't remove that food."); return }
+    await Store.loadApi();
+  }else{
+    state.history.push({id:"h"+Date.now().toString(36), item:item.name, qty:Number(item.qty)||0, unit:item.unit||"", reason, date:todayStr(), ...(Number(item.price)>0?{price:Number(item.price)}:{})});
+    await Store.remove("items", item.id);
+  }
+  toast(item.name+" left the kitchen.");
+});
 $("#itemForm").addEventListener("submit",async e=>{
   e.preventDefault();
   const name=$("#fName").value.trim(); if(!name)return;
   const f=lookupFood(name), qty=Number($("#fQty").value)||0;
+  const price=Number($("#fPrice").value);
   const data={name,foodKey:f?.name||"",location:$("#fLoc").value,qty,unit:$("#fUnit").value,
-    kcal100:Math.round((Number($("#fKcal").value)||0)/0.2835*10)/10,piece:Math.round(((Number($("#fPiece").value)||0)*28.35||f?.piece||0)*10)/10,expires:$("#fExp").value||""};
+    kcal100:Math.round((Number($("#fKcal").value)||0)/0.2835*10)/10,piece:Math.round(((Number($("#fPiece").value)||0)*28.35||f?.piece||0)*10)/10,expires:$("#fExp").value||"",price:Number.isFinite(price)&&price>0?Math.round(price*100)/100:null};
   if(pendingScan){ const s=pendingScan; Object.assign(data,{barcode:s.code,brand:s.brand||"",p100:s.p100,c100:s.c100,f100:s.f100,
     nutrition:{sugar:s.sugar100,fiber:s.fiber100,satFat:s.sat100,sodiumMg:s.sodium100,nutriScore:s.grade||""}}); pendingScan=null }
   if(editing){ await Store.update("items",editing.id,{...data,fullQty:Math.max(qty,editing.qty>=qty?(Number(editing.fullQty)||qty):qty),example:false}); toast("Updated "+name) }
@@ -3642,7 +3694,7 @@ $("#adminDeleteForm").addEventListener("submit",async e=>{
 });
 
 /* ---------- routing ---------- */
-const TABS=["inventory","recipes","planner","calories","shopping","profile"];
+const TABS=["inventory","recipes","planner","calories","shopping","profile","stats"];
 let routed="";
 function route(){
   if(state.mode==="loading"){ document.querySelectorAll("[data-view]").forEach(v=>v.hidden=true); return }
@@ -3960,6 +4012,77 @@ $("#shopOfferForm").addEventListener("submit",async e=>{
   $("#shopOffer").close();
   toast("Added to the shopping list.");
 });
-function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop();renderExpiry();renderHouse();renderPlan()}
+let statsRange="week", statsTicket=0;
+function localMonday(date){
+  const d=new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  d.setDate(d.getDate()-((d.getDay()+6)%7));
+  return d;
+}
+function inLocalRange(dateStr, range, now){
+  if(range==="all") return true;
+  if(typeof dateStr!=="string"||!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  if(range==="month") return dateStr.slice(0,7)===isoDate(now).slice(0,7);
+  const start=localMonday(now), end=new Date(start); end.setDate(end.getDate()+6);
+  return dateStr>=isoDate(start)&&dateStr<=isoDate(end);
+}
+function localStreak(history, now){
+  const rows=Array.isArray(history)?history:[];
+  const dates=rows.map(row=>row&&row.date).filter(day=>typeof day==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(day)).sort();
+  if(!dates.length) return 0;
+  let cursor=localMonday(now);
+  const first=localMonday(new Date(dates[0]+"T00:00:00"));
+  let streak=0;
+  while(cursor>=first){
+    const start=isoDate(cursor), end=new Date(cursor); end.setDate(end.getDate()+6);
+    if(rows.some(row=>row&&row.reason==="threw"&&row.date>=start&&row.date<=isoDate(end))) break;
+    streak+=1; cursor=new Date(cursor); cursor.setDate(cursor.getDate()-7);
+  }
+  return streak;
+}
+function localStats(history, log, range, now, takeout){
+  const events=(history||[]).filter(row=>inLocalRange(row&&row.date, range, now));
+  const meals=(log||[]).filter(row=>inLocalRange(row&&row.date, range, now));
+  const wasted=events.filter(row=>row&&row.reason==="threw");
+  const counts=new Map();
+  wasted.forEach(row=>{ const name=row.item||"Item"; counts.set(name,(counts.get(name)||0)+1) });
+  const rate=Number.isFinite(Number(takeout))&&Number(takeout)>=0?Number(takeout):15;
+  return {
+    used:events.filter(row=>row&&row.reason==="used").length,
+    wasted:wasted.length,
+    moneyWasted:Math.round(wasted.reduce((sum,row)=>sum+(Number(row.price)||0),0)*100)/100,
+    moneySaved:Math.round(meals.length*rate*100)/100,
+    mostWasted:[...counts.entries()].sort((a,b)=>b[1]-a[1]||String(a[0]).localeCompare(b[0])).slice(0,5).map(([name,count])=>({name,count})),
+    streak:localStreak(history, now),
+    takeout:rate
+  };
+}
+function statsBars(used, wasted){
+  const max=Math.max(used, wasted, 1), bar=n=>Math.round(n/max*72);
+  return `<svg class="stats-chart" viewBox="0 0 220 110" width="100%" role="img" aria-label="${used} used and ${wasted} wasted"><rect x="36" y="${96-bar(used)}" width="52" height="${bar(used)}" rx="6" fill="var(--gold)"></rect><rect x="124" y="${96-bar(wasted)}" width="52" height="${bar(wasted)}" rx="6" fill="var(--bad)"></rect><text x="62" y="108" text-anchor="middle" font-size="12">Used ${used}</text><text x="150" y="108" text-anchor="middle" font-size="12">Wasted ${wasted}</text></svg>`;
+}
+async function renderStats(){
+  const box=$("#statsBody"); if(!box) return;
+  const ticket=++statsTicket;
+  const entered=Number(state.prefs.takeout);
+  const takeout=Number.isFinite(entered)&&entered>=0?entered:15;
+  let summary=null;
+  if(state.mode==="api"&&state.user?.token){
+    const r=await authFetch("api/stats?range="+encodeURIComponent(statsRange));
+    if(r.ok) summary=await r.json().catch(()=>null);
+  }
+  if(!summary) summary=localStats(state.history, state.log, statsRange, new Date(), takeout);
+  if(ticket!==statsTicket) return;
+  const most=summary.mostWasted&&summary.mostWasted.length?summary.mostWasted.map(row=>esc(row.name)+" · "+row.count).join(", "):"None yet";
+  const weeks=(summary.streak||0)===1?"1 zero-waste week":(summary.streak||0)+" zero-waste weeks";
+  box.innerHTML=statsBars(summary.used||0, summary.wasted||0)+`<p style="margin:0">Money wasted ${"$"+(Number(summary.moneyWasted)||0).toFixed(2)}. Money saved cooking at home ${"$"+(Number(summary.moneySaved)||0).toFixed(2)}.</p><p style="margin:0">Most wasted: ${most}.</p><p style="margin:0">${esc(weeks)} in a row.</p><label class="field"><span>Takeout average per meal</span><input type="number" id="takeout" min="0" step="0.01" value="${summary.takeout??takeout}"></label>`;
+  $("#takeout").addEventListener("change",e=>{ const n=Number(e.target.value); Store.setPrefs({takeout:Number.isFinite(n)&&n>=0?n:15}) });
+}
+$("#statsRange").addEventListener("click",e=>{
+  const btn=e.target.closest("[data-range]"); if(!btn) return;
+  statsRange=btn.dataset.range;
+  $("#statsRange").querySelectorAll("button").forEach(b=>b.setAttribute("aria-pressed", String(b===btn)));
+  renderStats();
+});
+function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop();renderExpiry();renderHouse();renderPlan();renderStats()}
 route(); applyPrefsToForm(); renderAll(); Store.init();
 </script>
