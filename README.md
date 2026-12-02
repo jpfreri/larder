@@ -18,13 +18,33 @@ All amounts are in US kitchen measures (cups, tbsp, oz, lb, °F). The app keeps 
    ```
 3. Copy `.env.example` to a new file named `.env`. Then put your Anthropic API key after `ANTHROPIC_API_KEY=`. You can get a key at https://console.anthropic.com/ under Settings > API keys.
    - Without a key, everything except Chef Claude still works: the inventory, the built-in recipes, calories and water.
+   - `ADMIN_USERNAME` and `ADMIN_PASSWORD` are optional. They set the built-in admin account. If you leave them out, the server uses `LarderA` and `LarderAdmin!1`.
 4. Start the app:
    ```
    npm start
    ```
 5. Open **http://localhost:3000** in your browser.
 
-Your data is saved in `data/larder.json`. This repo ships with about 70 mock inventory items in that file (pantry, fridge and freezer) so the app has realistic data to work with. Their ids start with `mock-`. If you delete `data/larder.json`, the app starts over with 15 example items, which **Remove examples** clears.
+## Sign in
+
+Open http://localhost:3000 and create an account (first name, last name, email, username, and a password of at least 8 characters). Each account has its own kitchen, and a new account starts empty. The header shows "Hi, " plus your first name. **Sign out** is next to it. A session lasts 24 hours, and signing in again during that time keeps the same session.
+
+The first time the server starts it creates an admin account if that username is not already there:
+
+| | |
+| --- | --- |
+| Username | `LarderA` (stored as `lardera`) |
+| Password | `LarderAdmin!1` |
+| Name | Larder Admin |
+| Email | `admin@larder.local` |
+
+Set `ADMIN_USERNAME` and `ADMIN_PASSWORD` in `.env` before that first start if you want different values. The admin account has an **Admin** tab that lists every account (name, username, email, role, item count, joined date, last sign-in). A regular account does not see that tab, and the server answers `403` if one asks for the list.
+
+From that tab an admin can make someone else an admin, remove that role, or delete an account. Deleting asks you to type the username, then removes the account, their sign-in sessions, and their kitchen. A copy of the kitchen is kept in `data/deleted/`. If they belonged to a household, they are removed from it; when they were the owner, the oldest remaining member becomes the owner, and an empty household is deleted. You can't change your own account there, you can't change the main `LarderA` account, and Larder always keeps at least one admin. The role is read from the account on each request, and the page checks `GET /api/auth/me` when it loads so the Admin tab matches.
+
+A second built-in account, **TestU** / `TestUser1!` (`TEST_USERNAME` / `TEST_PASSWORD`), is a normal user whose kitchen starts with the sample foods. That sample list is written only when the account is created. Later restarts leave it as it is. A person who registers gets an empty kitchen.
+
+Each kitchen is saved in `data/users/<id>.json`. Accounts are in `data/accounts.json` and sessions in `data/sessions.json`. If `data/larder.json` is still there from before accounts, the server copies it to `data/larder.pre-users.json` and moves that kitchen onto the admin account. Opening the page without the server still saves in this browser only, and that copy starts empty.
 
 Never commit your `.env` file. It holds your API key and is already in `.gitignore`. Each person uses their own key.
 
@@ -49,8 +69,15 @@ Never commit your `.env` file. It holds your API key and is already in `.gitigno
 
   | Route | What it does |
   | --- | --- |
-  | `GET /api/health` | Health check |
-  | `GET /api/state` | Returns all saved data |
+  | `GET /api/health` | Health check (no sign-in) |
+  | `POST /api/auth/register` | Create an account and a session |
+  | `POST /api/auth/login` | Sign in |
+  | `POST /api/auth/logout` | End the current session |
+  | `GET /api/auth/me` | The signed-in account |
+  | `GET /api/admin/users` | Admin only: every account, with no passwords |
+  | `PATCH /api/admin/users/:id/role` | Admin only: set `role` to `admin` or `user` |
+  | `DELETE /api/admin/users/:id` | Admin only: delete that account, sessions, and kitchen |
+  | `GET /api/state` | Returns the signed-in kitchen |
   | `POST /api/:list` | Adds an entry to a list |
   | `PATCH /api/:list/:id` | Changes an entry |
   | `DELETE /api/:list/:id` | Deletes an entry |

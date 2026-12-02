@@ -294,6 +294,8 @@ header.top .wrap {
   width: auto;
   flex: none;
 }
+.header-auth { display: flex; align-items: center; gap: 8px; }
+.who { margin: 0; font-weight: 700; color: var(--ink); }
 nav.tabs { display: flex; gap: 2px; background: transparent; padding: 0; }
 nav.tabs a {
   display: flex;
@@ -416,7 +418,7 @@ main .wrap {
   text-transform: none;
   color: var(--ink);
 }
-input[type="text"], input[type="number"], input[type="date"], select, textarea {
+input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="number"], input[type="date"], select, textarea {
   background: var(--paper);
   border: 2px solid #c9b49e;
   border-radius: 4px;
@@ -528,6 +530,59 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .panel h2 { font-size: 26px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > span { font-size: 15px; font-weight: 700; color: var(--ink); }
+.auth-card {
+  width: min(100%, 440px);
+  margin: 8px auto;
+  background: var(--paper);
+  border: 2px solid #c9b49e;
+  border-radius: 8px;
+  padding: 22px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow);
+}
+.auth-card h2 { margin: 0; }
+.auth-card .btn.primary { width: 100%; }
+.auth-card a { color: var(--parsley); font-weight: 700; }
+.auth-error {
+  margin: 0;
+  background: var(--bad-soft);
+  color: var(--bad);
+  border-radius: 4px;
+  padding: 10px 12px;
+  font-weight: 700;
+}
+.admin-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.admin-card {
+  background: var(--paper);
+  border: 2px solid #c9b49e;
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin-card h3 { margin: 0; font-size: 22px; }
+.admin-card p { margin: 0; }
+.admin-card .who-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--sunk);
+  color: var(--ink);
+}
+.role-badge.admin { background: var(--gold-soft); color: var(--on-yolk); }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.admin-actions .tip { display: inline-flex; }
+.btn.danger { background: var(--bad); border-color: var(--paprika); color: #fff; }
+.btn.danger:hover { background: #6f241b; }
+.btn.danger:disabled { opacity: .55; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   border: 2px solid #c9b49e;

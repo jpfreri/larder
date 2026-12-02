@@ -303,6 +303,8 @@ header.top .wrap {
   width: auto;
   flex: none;
 }
+.header-auth { display: flex; align-items: center; gap: 8px; }
+.who { margin: 0; font-weight: 700; color: var(--ink); }
 nav.tabs { display: flex; gap: 2px; background: transparent; padding: 0; }
 nav.tabs a {
   display: flex;
@@ -425,7 +427,7 @@ main .wrap {
   text-transform: none;
   color: var(--ink);
 }
-input[type="text"], input[type="number"], input[type="date"], select, textarea {
+input[type="text"], input[type="search"], input[type="password"], input[type="email"], input[type="number"], input[type="date"], select, textarea {
   background: var(--paper);
   border: 2px solid #c9b49e;
   border-radius: 4px;
@@ -537,6 +539,59 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px
 .panel h2 { font-size: 26px; }
 .field { display: flex; flex-direction: column; gap: 6px; }
 .field > span { font-size: 15px; font-weight: 700; color: var(--ink); }
+.auth-card {
+  width: min(100%, 440px);
+  margin: 8px auto;
+  background: var(--paper);
+  border: 2px solid #c9b49e;
+  border-radius: 8px;
+  padding: 22px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  box-shadow: var(--shadow);
+}
+.auth-card h2 { margin: 0; }
+.auth-card .btn.primary { width: 100%; }
+.auth-card a { color: var(--parsley); font-weight: 700; }
+.auth-error {
+  margin: 0;
+  background: var(--bad-soft);
+  color: var(--bad);
+  border-radius: 4px;
+  padding: 10px 12px;
+  font-weight: 700;
+}
+.admin-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.admin-card {
+  background: var(--paper);
+  border: 2px solid #c9b49e;
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.admin-card h3 { margin: 0; font-size: 22px; }
+.admin-card p { margin: 0; }
+.admin-card .who-line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.role-badge {
+  display: inline-flex;
+  align-items: center;
+  min-height: 28px;
+  padding: 2px 8px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--sunk);
+  color: var(--ink);
+}
+.role-badge.admin { background: var(--gold-soft); color: var(--on-yolk); }
+.admin-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.admin-actions .tip { display: inline-flex; }
+.btn.danger { background: var(--bad); border-color: var(--paprika); color: #fff; }
+.btn.danger:hover { background: #6f241b; }
+.btn.danger:disabled { opacity: .55; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   border: 2px solid #c9b49e;
@@ -1488,19 +1543,24 @@ table.log td.r, table.log th.r { text-align: right; }
       <text x="74" y="49" fill="#D9AE5F" font-family="Fraunces, Palatino, Palatino Linotype, serif" font-weight="800" font-size="44">Larder</text>
     </svg>
   </a>
-  <nav class="tabs" aria-label="Sections">
+  <nav class="tabs" aria-label="Sections" hidden>
     <a href="#inventory" data-tab="inventory"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8h18l-1.5 11a2 2 0 0 1-2 1.7h-11a2 2 0 0 1-2-1.7z"/><path d="M8 8l3-5M16 8l-3-5"/></svg><span>Inventory</span></a>
     <a href="#recipes" data-tab="recipes"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 14c-2.5 0-4-1.8-4-4s2-4 4.5-3.6C8.3 4.4 10 3 12 3s3.7 1.4 4.5 3.4C19 6 21 7.8 21 10s-1.5 4-4 4"/><path d="M7 14h10v5a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2z"/></svg><span>Recipes</span></a>
     <a href="#calories" data-tab="calories"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2.5 1.5-3.5 2-5.5 1 1 1.5 2 1.5 3 1.5-1.5 2-4 1.5-7.5z"/></svg><span>Calories</span></a>
     <a href="#shopping" data-tab="shopping"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h15l-1.6 9.2a2 2 0 0 1-2 1.6H9.2a2 2 0 0 1-2-1.6z"/><path d="M6 7 5 4H2"/><circle cx="9" cy="20" r="1.3"/><circle cx="17" cy="20" r="1.3"/></svg><span>Shopping List</span></a>
+    <a href="#admin" data-tab="admin" id="adminTab" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M3.5 19a5.5 5.5 0 0 1 11 0"/><circle cx="17" cy="9" r="2.2"/><path d="M16 19c.2-1.6 1.2-3 3.2-3.8"/></svg><span>Admin</span></a>
   </nav>
+  <div class="header-auth">
+    <p id="who" class="who" hidden></p>
+    <button type="button" class="btn small" id="signOut" hidden>Sign out</button>
+  </div>
 </div></header>
 
 <main><div class="wrap">
   <div id="modeBanner" class="banner">Opening your kitchen…</div>
 
   <!-- INVENTORY -->
-  <section id="view-inventory" data-view="inventory">
+  <section id="view-inventory" data-view="inventory" hidden>
     <div class="kitchen">
       <div class="toolbar">
         <input type="text" id="search" placeholder="Search your food…" aria-label="Search inventory">
@@ -1648,9 +1708,58 @@ table.log td.r, table.log th.r { text-align: right; }
       <div id="shopList"></div>
     </div>
   </section>
+
+  <section id="view-login" data-view="login" hidden>
+    <form id="loginForm" class="auth-card" novalidate>
+      <h2>Sign in</h2>
+      <p class="hint" style="margin:0">Use your username and password.</p>
+      <p id="loginError" class="auth-error" hidden role="alert"></p>
+      <label class="field"><span>Username</span><input type="text" id="loginUser" autocomplete="username" required></label>
+      <label class="field"><span>Password</span><input type="password" id="loginPass" autocomplete="current-password" required></label>
+      <button class="btn primary" id="loginBtn" type="submit">Sign in</button>
+      <p class="hint" style="margin:0">New here? <a href="#register">Create an account</a></p>
+    </form>
+  </section>
+
+  <section id="view-register" data-view="register" hidden>
+    <form id="regForm" class="auth-card" novalidate>
+      <h2>Create account</h2>
+      <p id="regError" class="auth-error" hidden role="alert"></p>
+      <label class="field"><span>First name</span><input type="text" id="regFirst" autocomplete="given-name" required></label>
+      <label class="field"><span>Last name</span><input type="text" id="regLast" autocomplete="family-name" required></label>
+      <label class="field"><span>Email</span><input type="email" id="regEmail" autocomplete="email" required></label>
+      <label class="field"><span>Username</span><input type="text" id="regUser" autocomplete="username" required></label>
+      <label class="field"><span>Password</span><input type="password" id="regPass" autocomplete="new-password" required></label>
+      <label class="field"><span>Confirm password</span><input type="password" id="regConfirm" autocomplete="new-password" required></label>
+      <button class="btn primary" id="regBtn" type="submit">Create account</button>
+      <p class="hint" style="margin:0">Already have an account? <a href="#login">Sign in</a></p>
+    </form>
+  </section>
+
+  <section id="view-admin" data-view="admin" hidden>
+    <div class="stack">
+      <div class="row section-head"><h2>People</h2></div>
+      <p id="adminError" class="auth-error" hidden role="alert"></p>
+      <label class="field"><span>Search people</span><input type="search" id="adminSearch" placeholder="Name, username, or email" autocomplete="off"></label>
+      <div id="adminList" class="admin-list"></div>
+    </div>
+  </section>
 </div></main>
 
 <datalist id="foodNames"></datalist>
+
+<dialog id="adminDeleteDlg">
+  <form id="adminDeleteForm" method="dialog">
+    <h2>Delete account</h2>
+    <p id="adminDeleteText" style="margin:0"></p>
+    <p id="adminDeleteError" class="auth-error" hidden role="alert"></p>
+    <label class="field"><span>Type their username to confirm</span><input type="text" id="adminDeleteName" autocomplete="off"></label>
+    <div class="row" style="justify-content:flex-end">
+      <button type="button" class="btn" id="adminDeleteCancel">Cancel</button>
+      <button type="submit" class="btn danger" id="adminDeleteConfirm" disabled>Delete</button>
+    </div>
+  </form>
+</dialog>
 
 <dialog id="itemDlg">
   <form id="itemForm" method="dialog">
@@ -2031,7 +2140,83 @@ function burst(emojis){
 
 /* ---------- storage ----------
    claude.ai: shared db capability · standalone server: REST api/ · otherwise: this browser only */
-const state={items:[],log:[],saved:[],water:[],shop:[],prefs:{},ready:false,mode:"loading"};
+const state={items:[],log:[],saved:[],water:[],shop:[],prefs:{},ready:false,mode:"loading",user:null};
+const EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+function readSession(){ try{ const raw=localStorage.getItem("larder.user"); return raw?JSON.parse(raw):null }catch(e){ return null } }
+function saveSession(user){ state.user=user; try{ localStorage.setItem("larder.user", JSON.stringify(user)) }catch(e){} paintAccount() }
+function paintAccount(){
+  const api=state.mode==="api", user=api?state.user:null;
+  const who=$("#who"), out=$("#signOut"), admin=$("#adminTab"), nav=document.querySelector("nav.tabs");
+  who.hidden=!(api&&user); out.hidden=!(api&&user);
+  who.textContent=api&&user?"Hi, "+user.fName:"";
+  admin.hidden=!(api&&user&&user.role==="admin");
+  nav.hidden=api?!user:state.mode==="loading";
+}
+function wipeKitchen(){
+  COLS.forEach(c=>state[c]=[]); state.prefs={}; state.ready=false;
+  adminRows=[]; aiRecipes=[]; lastAdded=null; scanned=null; pendingScan=null; editing=null;
+}
+function clearStoredKitchen(){
+  const keep=k=>k===PHOTO_KEY||k.startsWith("larder.photos");
+  for(const store of [localStorage, sessionStorage]){
+    try{
+      const drop=[];
+      for(let i=0;i<store.length;i++){ const key=store.key(i); if(key&&key.startsWith("larder.")&&!keep(key)) drop.push(key); }
+      drop.forEach(k=>store.removeItem(k));
+    }catch(e){}
+  }
+}
+function resetAuthForms(){
+  ["loginForm","regForm"].forEach(id=>{ const form=document.getElementById(id); if(!form) return; form.reset(); form.querySelectorAll("input").forEach(input=>{ input.value=""; }); });
+  formError($("#loginError"),""); formError($("#regError"),"");
+  const sign=$("#loginBtn"); sign.disabled=false; sign.textContent="Sign in"; sign.removeAttribute("aria-busy");
+  const create=$("#regBtn"); create.disabled=false; create.textContent="Create account"; create.removeAttribute("aria-busy");
+}
+async function signOut(){
+  if(signOut.running) return;
+  signOut.running=true;
+  const token=state.user?.token;
+  try{
+    if(token){ try{ await fetch("api/auth/logout",{method:"POST",headers:{Authorization:"Bearer "+token}}) }catch(e){} }
+    clearStoredKitchen();
+    state.user=null;
+    wipeKitchen();
+    const b=$("#modeBanner"); b.hidden=true;
+    paintAccount();
+    renderAll();
+    const page=location.hash.slice(1);
+    if(page!=="login") location.hash="login";
+    routed="";
+    route();
+  }finally{ signOut.running=false }
+}
+function showSignedOut(){
+  state.user=null; wipeKitchen();
+  const b=$("#modeBanner"); b.hidden=true;
+  paintAccount(); renderAll();
+  const page=location.hash.slice(1);
+  if(page!=="login"&&page!=="register") location.hash="login";
+  routed="";
+  route();
+}
+function showSignedIn(){
+  if(!state.user?.token){ showSignedOut(); return }
+  paintAccount();
+  const page=location.hash.slice(1);
+  if(page==="login"||page==="register"||(page==="admin"&&state.user.role!=="admin")) location.hash="inventory";
+  route();
+}
+async function authFetch(url,opts={}){
+  const headers=Object.assign({},opts.headers||{});
+  if(state.user?.token) headers.Authorization="Bearer "+state.user.token;
+  if(opts.body!=null && !headers["Content-Type"]) headers["Content-Type"]="application/json";
+  const r=await fetch(url,Object.assign({},opts,{headers}));
+  if(r.status===401 && state.mode==="api"){
+    const body=await r.clone().json().catch(()=>({}));
+    if(body.message==="Please sign in again.") signOut();
+  }
+  return r;
+}
 const COLS=["items","log","saved","water","shop"];
 let lastAdded=null, landTimer=null, dealAi=false, dealtKitchen=false;
 const Store={
@@ -2039,7 +2224,7 @@ const Store={
   async init(){
     let db=null;
     if(window.claude&&typeof window.claude.use==="function"){ try{db=await window.claude.use("db")}catch(e){db=null} }
-    if(db){this.db=db;state.mode="db";this.subscribeDb();renderBanner();return}
+    if(db){this.db=db;state.mode="db";this.subscribeDb();renderBanner();paintAccount();route();return}
     if(await this.tryServer()) return;
     state.mode="local";this.loadLocal();renderBanner();
   },
@@ -2048,17 +2233,33 @@ const Store={
       const r=await fetch("api/health",{cache:"no-store"}); if(!r.ok) return false;
       const h=await r.json(); if(!h||h.app!=="larder") return false;
       state.mode="api"; sampleFn=serverChef; $("#aiPanel").hidden=false;
-      await this.loadApi(); renderBanner(); return true;
+      const saved=readSession();
+      if(!saved?.token){ showSignedOut(); return true }
+      state.user=saved;
+      const me=await authFetch("api/auth/me",{cache:"no-store"});
+      if(!state.user) return true;
+      if(!me.ok){ showSignedOut(); return true }
+      const user=await me.json();
+      saveSession({...user, token:saved.token});
+      await this.loadApi();
+      if(!state.user) return true;
+      showSignedIn();
+      return true;
     }catch(e){return false}
   },
   async loadApi(){
-    const r=await fetch("api/state",{cache:"no-store"}); const d=await r.json();
-    COLS.forEach(c=>state[c]=d[c]||[]); state.prefs=d.prefs||{}; state.ready=true; applyPrefsToForm(); renderAll();
+    const r=await authFetch("api/state",{cache:"no-store"});
+    if(r.status===401) return;
+    if(!r.ok) throw new Error("Couldn't open your kitchen.");
+    const d=await r.json();
+    COLS.forEach(c=>state[c]=d[c]||[]); state.prefs=d.prefs||{}; state.ready=true; applyPrefsToForm(); renderAll(); renderBanner();
   },
   async sync(method,path,body){
-    try{const r=await fetch(path,{method,headers:{"Content-Type":"application/json"},body:body===undefined?undefined:JSON.stringify(body)});
-      if(!r.ok) throw new Error((await r.json().catch(()=>({}))).error||r.statusText)}
-    catch(e){toast("Couldn't save to the server: "+e.message); this.loadApi().catch(()=>{})}
+    try{
+      const r=await authFetch(path,{method,body:body===undefined?undefined:JSON.stringify(body)});
+      if(r.status===401) return;
+      if(!r.ok){ const d=await r.json().catch(()=>({})); throw new Error(d.error||d.message||r.statusText) }
+    }catch(e){toast("Couldn't save to the server: "+e.message); this.loadApi().catch(()=>{})}
   },
   subscribeDb(){
     const timer=setTimeout(()=>{if(!state.ready){const b=$("#modeBanner");b.textContent="Your kitchen is taking a while to load. Check your connection; changes will save once it connects.";b.hidden=false}},10000);
@@ -2074,8 +2275,7 @@ const Store={
   },
   loadLocal(){
     try{const raw=localStorage.getItem("larder.v1");if(raw){const d=JSON.parse(raw);COLS.forEach(c=>state[c]=d[c]||[]);state.prefs=d.prefs||{}}}catch(e){}
-    if(!state.items.length && !lsGet("larder.seeded")){ state.items=sampleItems(); try{localStorage.setItem("larder.seeded","1")}catch(e){} this.saveLocal() }
-    state.ready=true; applyPrefsToForm(); renderAll();
+    state.ready=true; applyPrefsToForm(); renderAll(); paintAccount(); route();
   },
   saveLocal(){try{const data={prefs:state.prefs}; for(const c of COLS) data[c]=state[c]; localStorage.setItem("larder.v1",JSON.stringify(data))}catch(e){}},
   after(){ if(state.mode==="local") this.saveLocal(); renderAll() },
@@ -2103,15 +2303,7 @@ const Store={
     renderRecipes();renderCalories();
   }
 };
-function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
 function writeErr(e){return e?.code==="not_granted"?"You can view this kitchen but not change it.":"Could not save: "+(e?.message||e?.code||"error")}
-function sampleItems(){
-  return [["eggs","fridge",12,"pc",21],["milk","fridge",0.5,"gal",4],["cheddar cheese","fridge",8,"oz",20],["spinach","fridge",5,"oz",2],
-   ["bell pepper","fridge",2,"pc",6],["chicken breast","fridge",1,"lb",1],["onion","pantry",4,"pc",30],["garlic","pantry",8,"pc",45],
-   ["pasta","pantry",1,"lb",400],["rice","pantry",2,"lb",500],["canned tomatoes","pantry",2,"can",365],["olive oil","pantry",16,"floz",300],
-   ["black beans","pantry",1,"can",365],["tortillas","pantry",8,"pc",9],["frozen peas","freezer",1,"lb",200]]
-   .map(([n,loc,q,u,days],i)=>{const f=FOODS[n];return {id:"ex"+(i+1),name:n,foodKey:n,location:loc,qty:q,fullQty:q,unit:u,kcal100:f.kcal,piece:f.piece||0,expires:addDays(days),example:true,addedAt:Date.now()}});
-}
 function renderBanner(){
   const b=$("#modeBanner");
   if((state.mode==="db"||state.mode==="api")&&state.ready){b.hidden=true}
@@ -2464,9 +2656,9 @@ function renderAi(){ const deal=dealAi; dealAi=false; $("#aiOut").innerHTML=aiRe
 let sampleFn=null;
 // On claude.ai the page asks Claude directly; the standalone server provides the same call at api/chef.
 const serverChef={json:async(prompt)=>{
-  const r=await fetch("api/chef",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({prompt})});
+  const r=await authFetch("api/chef",{method:"POST",body:JSON.stringify({prompt})});
   const d=await r.json().catch(()=>({}));
-  if(!r.ok) throw {code:d.code||"error",message:d.error||r.statusText};
+  if(!r.ok) throw {code:d.code||"error",message:d.error||d.message||r.statusText};
   return d;
 }};
 (async()=>{ if(!(window.claude&&window.claude.use))return; try{sampleFn=await window.claude.use("sample")}catch(e){} if(sampleFn)$("#aiPanel").hidden=false })();
@@ -2686,7 +2878,7 @@ function normProduct(code,p){
     sugar100:numOr(n.sugars_100g),fiber100:numOr(n.fiber_100g),sat100:numOr(n["saturated-fat_100g"]),sodium100:numOr(n.sodium_100g)!=null?n.sodium_100g*1000:null}
 }
 async function fetchBarcode(code){
-  if(state.mode==="api"){ const r=await fetch("api/barcode/"+code); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||"lookup failed"); return d }
+  if(state.mode==="api"){ const r=await authFetch("api/barcode/"+code); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||d.message||"lookup failed"); return d }
   const r=await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=code,product_name,product_name_en,generic_name,brands,quantity,product_quantity,product_quantity_unit,serving_size,serving_quantity,image_front_small_url,nutriments,nutriscore_grade`);
   if(r.status===404) return {status:0}; if(!r.ok) throw new Error("Open Food Facts answered "+r.status); const d=await r.json(); return {status:d.status?1:0,product:d.product} }
 async function lookupCode(code){
@@ -2957,15 +3149,194 @@ $("#shopFromRecipes").addEventListener("click",()=>{
   else toast("Nothing new to add. It's already on the list, or you have it.");
 });
 
+/* ---------- accounts ---------- */
+function formError(el,msg){ el.hidden=!msg; el.textContent=msg||"" }
+function regProblem(b){
+  if(!b.fName.trim()) return "First name is required.";
+  if(!b.lName.trim()) return "Last name is required.";
+  if(!b.email.trim()) return "Email is required.";
+  if(!EMAIL_RE.test(b.email.trim())) return "Enter a valid email address.";
+  if(!b.username.trim()) return "Username is required.";
+  if(!b.password.trim()) return "Password is required.";
+  if(b.password.length<8) return "Password must be at least 8 characters.";
+  if(b.password!==b.confirmPassword) return "Passwords do not match.";
+  return "";
+}
+$("#loginForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const err=$("#loginError"), btn=$("#loginBtn");
+  const username=$("#loginUser").value, password=$("#loginPass").value;
+  if(!username.trim()){ formError(err,"Username is required."); return }
+  if(!password.trim()){ formError(err,"Password is required."); return }
+  formError(err,"");
+  btn.disabled=true; btn.textContent="Signing in…"; btn.setAttribute("aria-busy","true");
+  try{
+    const r=await fetch("api/auth/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({username,password})});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){ formError(err,d.message||"Couldn't sign in."); return }
+    wipeKitchen(); renderAll();
+    saveSession(d);
+    try{ await Store.loadApi() }catch(ex){ toast("Couldn't open your kitchen.") }
+    if(!state.user) return;
+    showSignedIn();
+  }catch(ex){ formError(err,"Couldn't sign in.") }
+  finally{ btn.disabled=false; btn.textContent="Sign in"; btn.removeAttribute("aria-busy") }
+});
+$("#regForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const err=$("#regError"), btn=$("#regBtn");
+  const body={fName:$("#regFirst").value,lName:$("#regLast").value,email:$("#regEmail").value,username:$("#regUser").value,password:$("#regPass").value,confirmPassword:$("#regConfirm").value};
+  const problem=regProblem(body);
+  if(problem){ formError(err,problem); return }
+  formError(err,"");
+  btn.disabled=true; btn.textContent="Creating account…"; btn.setAttribute("aria-busy","true");
+  try{
+    const r=await fetch("api/auth/register",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+    const d=await r.json().catch(()=>({}));
+    if(!r.ok){ formError(err,d.message||"Couldn't create the account."); return }
+    wipeKitchen(); renderAll();
+    saveSession(d);
+    try{ await Store.loadApi() }catch(ex){ toast("Couldn't open your kitchen.") }
+    if(!state.user) return;
+    showSignedIn();
+  }catch(ex){ formError(err,"Couldn't create the account.") }
+  finally{ btn.disabled=false; btn.textContent="Create account"; btn.removeAttribute("aria-busy") }
+});
+$("#signOut").addEventListener("click",()=>{ signOut(); });
+let adminRows=[];
+function when(iso,empty){
+  if(!iso) return empty;
+  const d=new Date(iso);
+  if(Number.isNaN(d.getTime())) return empty;
+  return d.toLocaleDateString("en-US",{month:"short",day:"numeric",year:"numeric"});
+}
+function adminLock(user){
+  if(String(user.id)===String(state.user?.userId)) return "You can't change your own account here.";
+  if(user.username==="lardera") return "The main admin account can't be changed.";
+  return "";
+}
+function adminButton(label, className, locked, onClick){
+  const btn=document.createElement("button");
+  btn.type="button"; btn.className=className; btn.textContent=label;
+  if(locked){ btn.disabled=true; btn.title=locked; }
+  else btn.addEventListener("click", onClick);
+  const tip=document.createElement("span"); tip.className="tip";
+  if(locked) tip.title=locked;
+  tip.append(btn);
+  return tip;
+}
+let pendingDelete=null;
+function paintAdmin(){
+  const q=($("#adminSearch").value||"").trim().toLowerCase();
+  const list=$("#adminList");
+  list.replaceChildren();
+  const rows=adminRows.filter(u=>!q||[u.fName,u.lName,u.username,u.email,u.role].join(" ").toLowerCase().includes(q));
+  if(!rows.length){
+    const p=document.createElement("p"); p.className="hint"; p.textContent=q?"No one matches that search.":"No accounts yet.";
+    list.append(p); return;
+  }
+  for(const u of rows){
+    const locked=adminLock(u);
+    const card=document.createElement("article"); card.className="admin-card";
+    const h=document.createElement("h3"); h.textContent=(u.fName||"")+" "+(u.lName||"");
+    const line=document.createElement("p"); line.className="who-line";
+    line.append(document.createTextNode("@"+(u.username||"")+" "));
+    const badge=document.createElement("span");
+    badge.className="role-badge"+(u.role==="admin"?" admin":" user");
+    badge.textContent=u.role==="admin"?"Admin":"User";
+    line.append(badge);
+    const email=document.createElement("p"); email.textContent=u.email||"";
+    const items=document.createElement("p"); items.textContent=(Number(u.itemCount)||0)+" items";
+    const joined=document.createElement("p"); joined.textContent="Joined "+when(u.createdAt,"—");
+    const seen=document.createElement("p"); seen.textContent="Last sign-in "+when(u.lastSignIn,"Never");
+    const actions=document.createElement("div"); actions.className="admin-actions";
+    const roleLabel=u.role==="admin"?"Remove admin":"Make admin";
+    const nextRole=u.role==="admin"?"user":"admin";
+    actions.append(
+      adminButton(roleLabel, "btn small", locked, ()=>changeRole(u, nextRole)),
+      adminButton("Delete", "btn small danger", locked, ()=>openAdminDelete(u))
+    );
+    card.append(h, line, email, items, joined, seen, actions);
+    list.append(card);
+  }
+}
+async function renderAdmin(){
+  const r=await authFetch("api/admin/users",{cache:"no-store"});
+  if(!r.ok){ if(r.status!==401) formError($("#adminError"), "Couldn't load people."); return }
+  formError($("#adminError"), "");
+  adminRows=await r.json(); paintAdmin();
+}
+async function changeRole(user, role){
+  formError($("#adminError"), "");
+  const r=await authFetch("api/admin/users/"+user.id+"/role",{method:"PATCH",body:JSON.stringify({role})});
+  const d=await r.json().catch(()=>({}));
+  if(!r.ok){ formError($("#adminError"), d.message||"Couldn't update that account."); return }
+  toast(role==="admin"?user.fName+" is now an admin.":user.fName+" is no longer an admin.");
+  await renderAdmin();
+}
+function openAdminDelete(user){
+  pendingDelete=user;
+  $("#adminDeleteText").textContent="Delete "+user.fName+" "+user.lName+" ("+user.username+")? This removes their account and all their kitchen data.";
+  $("#adminDeleteName").value="";
+  $("#adminDeleteConfirm").disabled=true;
+  formError($("#adminDeleteError"), "");
+  $("#adminDeleteDlg").showModal();
+  $("#adminDeleteName").focus();
+}
+$("#adminSearch").addEventListener("input",paintAdmin);
+$("#adminDeleteName").addEventListener("input",()=>{
+  const typed=$("#adminDeleteName").value.trim().toLowerCase();
+  $("#adminDeleteConfirm").disabled=!pendingDelete||typed!==String(pendingDelete.username||"").toLowerCase();
+});
+$("#adminDeleteCancel").addEventListener("click",()=>$("#adminDeleteDlg").close());
+$("#adminDeleteForm").addEventListener("submit",async e=>{
+  e.preventDefault();
+  const user=pendingDelete; if(!user) return;
+  const btn=$("#adminDeleteConfirm");
+  btn.disabled=true;
+  const r=await authFetch("api/admin/users/"+user.id,{method:"DELETE"});
+  if(r.status===204){
+    $("#adminDeleteDlg").close();
+    pendingDelete=null;
+    toast("Deleted "+user.fName+" "+user.lName+".");
+    await renderAdmin();
+    return;
+  }
+  const d=await r.json().catch(()=>({}));
+  formError($("#adminDeleteError"), d.message||"Couldn't delete that account.");
+  formError($("#adminError"), d.message||"Couldn't delete that account.");
+  btn.disabled=$("#adminDeleteName").value.trim().toLowerCase()!==String(user.username||"").toLowerCase();
+});
+
 /* ---------- routing ---------- */
 const TABS=["inventory","recipes","calories","shopping"];
-function route(){const t=TABS.includes(location.hash.slice(1))?location.hash.slice(1):"inventory";
+let routed="";
+function route(){
+  if(state.mode==="loading"){ document.querySelectorAll("[data-view]").forEach(v=>v.hidden=true); return }
+  const raw=location.hash.slice(1);
+  let t;
+  if(state.mode==="api"){
+    if(!state.user?.token){
+      t=raw==="register"?"register":"login";
+      if(raw!=="login"&&raw!=="register"&&location.hash!=="#"+t) location.hash=t;
+    }else if(raw==="login"||raw==="register"||(raw==="admin"&&state.user.role!=="admin")){
+      t="inventory"; if(location.hash!=="#inventory") location.hash="inventory";
+    }else t=(TABS.includes(raw)||raw==="admin")?raw:"inventory";
+  }else t=TABS.includes(raw)?raw:"inventory";
   document.querySelectorAll("[data-view]").forEach(v=>v.hidden=v.dataset.view!==t);
   document.querySelectorAll("nav.tabs a").forEach(a=>{if(a.dataset.tab===t)a.setAttribute("aria-current","page");else a.removeAttribute("aria-current")});
+  if(t!==routed){
+    routed=t;
+    if(t==="login"||t==="register") resetAuthForms();
+    if(t==="login") $("#loginUser").focus();
+    if(t==="register") $("#regFirst").focus();
+    if(t==="admin") renderAdmin();
+  }
   if(t==="recipes"&&!dealtKitchen&&!reduceMotion()){
     dealtKitchen=true;
     requestAnimationFrame(()=>{document.querySelectorAll("#recipeList .rcard").forEach((c,i)=>{c.style.animationDelay=Math.min(i,8)*50+"ms";c.classList.add("deal")})});
-  }}
+  }
+}
 window.addEventListener("hashchange",route);
 function renderAll(){renderInventory();renderRecipes();renderCalories();renderShop()}
 route(); applyPrefsToForm(); renderAll(); Store.init();

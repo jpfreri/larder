@@ -1,92 +1,25 @@
 // Larder web app server.
-// Serves index.html, stores your kitchen in data/larder.json, and asks Claude for recipes ("Chef Claude").
+// Serves index.html, stores each person's kitchen, and asks Claude for recipes ("Chef Claude").
 // Start it with:  npm start   (see README.md)
 
 import express from "express";
 import Anthropic from "@anthropic-ai/sdk";
+import bcrypt from "bcrypt";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { readFile, writeFile, rename, mkdir } from "node:fs/promises";
+import { readFile, writeFile, rename, mkdir, unlink, access, copyFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes } from "node:crypto";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(here, "data");
-const DATA_FILE = path.join(DATA_DIR, "larder.json");
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "localhost";
 const COLLECTIONS = new Set(["items", "log", "saved", "water", "shop"]);
 const MODEL = "claude-opus-5-5";
-
-/* ---------------- storage: one JSON file ---------------- */
-
-let db = { items: [], log: [], saved: [], water: [], shop: [], prefs: {} };
-
-function daysFromNow(n) {
-  const d = new Date();
-  d.setDate(d.getDate() + n);
-  return d.toISOString().slice(0, 10);
-}
-
-// A few example items so the app isn't empty the first time. "Remove examples" in the app deletes them.
-function exampleItems() {
-  const rows = [
-    ["eggs", "fridge", 12, "pc", 143, 50, 21], ["milk", "fridge", 0.5, "gal", 61, 0, 4],
-    ["cheddar cheese", "fridge", 8, "oz", 403, 0, 20], ["spinach", "fridge", 5, "oz", 23, 0, 2],
-    ["bell pepper", "fridge", 2, "pc", 31, 120, 6], ["chicken breast", "fridge", 1, "lb", 165, 0, 1],
-    ["onion", "pantry", 4, "pc", 40, 110, 30], ["garlic", "pantry", 8, "pc", 149, 5, 45],
-    ["pasta", "pantry", 1, "lb", 371, 0, 400], ["rice", "pantry", 2, "lb", 360, 0, 500],
-    ["canned tomatoes", "pantry", 2, "can", 32, 0, 365], ["olive oil", "pantry", 16, "floz", 884, 0, 300],
-    ["black beans", "pantry", 1, "can", 132, 0, 365], ["tortillas", "pantry", 8, "pc", 310, 45, 9],
-    ["frozen peas", "freezer", 1, "lb", 81, 0, 200],
-  ];
-  return rows.map(([name, location, qty, unit, kcal100, piece, days], i) => ({
-    id: "ex" + (i + 1), name, foodKey: name, location, qty, fullQty: qty, unit, kcal100, piece,
-    expires: daysFromNow(days), example: true, addedAt: Date.now(),
-  }));
-}
-
-async function load() {
-  await mkdir(DATA_DIR, { recursive: true });
-  try {
-    const parsed = JSON.parse(await readFile(DATA_FILE, "utf8"));
-    for (const c of COLLECTIONS) db[c] = Array.isArray(parsed[c]) ? parsed[c] : [];
-    db.prefs = parsed.prefs && typeof parsed.prefs === "object" ? parsed.prefs : {};
-  } catch (err) {
-    if (err.code !== "ENOENT") throw err;
-    db.items = exampleItems();
-    await save();
-    console.log("Created data/larder.json with example items.");
-  }
-}
-
-// Writes go through one queue and land atomically (temp file + rename), so the file is never half-written.
-// OneDrive (and antivirus) can briefly lock the file on Windows, so a failed rename is retried a few times.
-async function renameWithRetry(from, to, tries = 8) {
-  for (let i = 0; ; i++) {
-    try { return await rename(from, to); }
-    catch (err) {
-      if (i >= tries || !["EPERM", "EBUSY", "EACCES"].includes(err.code)) throw err;
-      await new Promise((r) => setTimeout(r, 50 * 2 ** Math.min(i, 5)));
-    }
-  }
-}
-let saving = Promise.resolve();
-function save() {
-  // .catch keeps the queue alive: one failed write must not make every later write fail too.
-  saving = saving.catch(() => {}).then(async () => {
-    const tmp = DATA_FILE + ".tmp";
-    await writeFile(tmp, JSON.stringify(db, null, 2));
-    await renameWithRetry(tmp, DATA_FILE);
-  });
-  return saving;
-}
-
-const isPlainObject = (v) => v && typeof v === "object" && !Array.isArray(v);
-const safeId = (v) => (typeof v === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(v) ? v : null);
-
-/* ---------------- Chef Claude ---------------- */
+const SALT_ROUNDS = 10;
+const SESSION_MS = 24 * 60 * 60 * 1000;
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 const Ingredient = z.object({
   name: z.string(),
@@ -104,8 +37,8 @@ const Dish = z.object({
   cuisine: z.string(),
   meal: z.enum(["Breakfast", "Lunch", "Dinner", "Snack"]),
   minutes: z.number(),
-  emoji: z.string(),        // one emoji showing the finished dish
-  photo_query: z.string(),  // 2-4 words to search for a photo of the dish
+  emoji: z.string(),
+  photo_query: z.string(),
   ingredients: z.array(Ingredient),
   steps: z.array(z.string()),
 });
@@ -117,133 +50,629 @@ const SYSTEM = "You are Chef Claude, the friendly cooking assistant inside Larde
 
 let client = null;
 function getClient() {
-  if (!client) client = new Anthropic(); // reads ANTHROPIC_API_KEY from the environment (.env)
+  if (!client) client = new Anthropic();
   return client;
 }
 
-/* ---------------- web server ---------------- */
+const isPlainObject = (v) => v && typeof v === "object" && !Array.isArray(v);
+const safeId = (v) => (typeof v === "string" && /^[A-Za-z0-9_.:-]{1,80}$/.test(v) ? v : null);
+const text = (v) => (typeof v === "string" ? v.trim() : "");
 
-const app = express();
-app.use(express.json({ limit: "1mb" }));
+function emptyKitchen() {
+  return { items: [], log: [], saved: [], water: [], shop: [], prefs: {} };
+}
 
-app.get("/", (req, res) => res.sendFile(path.join(here, "index.html")));
-app.get("/index.html", (req, res) => res.sendFile(path.join(here, "index.html")));
+function normalizeKitchen(parsed) {
+  const kitchen = emptyKitchen();
+  if (!isPlainObject(parsed)) return kitchen;
+  for (const col of COLLECTIONS) kitchen[col] = Array.isArray(parsed[col]) ? parsed[col] : [];
+  kitchen.prefs = isPlainObject(parsed.prefs) ? parsed.prefs : {};
+  return kitchen;
+}
 
-app.get("/api/health", (req, res) => {
-  res.json({ app: "larder", chef: Boolean(process.env.ANTHROPIC_API_KEY) });
-});
+function publicUser(user, token) {
+  const out = {
+    userId: user.id,
+    username: user.username,
+    email: user.email,
+    fName: user.fName,
+    lName: user.lName,
+    role: user.role,
+  };
+  if (token) out.token = token;
+  return out;
+}
 
-app.get("/api/state", (req, res) => res.json(db));
+function adminView(user, itemCount) {
+  return {
+    id: user.id,
+    fName: user.fName,
+    lName: user.lName,
+    email: user.email,
+    username: user.username,
+    role: user.role,
+    createdAt: user.createdAt,
+    itemCount,
+    lastSignIn: user.lastSignIn || null,
+  };
+}
 
-app.put("/api/prefs", async (req, res) => {
-  if (!isPlainObject(req.body)) return res.status(400).json({ error: "Preferences must be an object." });
-  db.prefs = req.body;
-  await save();
-  res.json(db.prefs);
-});
+async function renameWithRetry(from, to, tries = 8) {
+  for (let i = 0; ; i++) {
+    try { return await rename(from, to); }
+    catch (err) {
+      if (i >= tries || !["EPERM", "EBUSY", "EACCES"].includes(err.code)) throw err;
+      await new Promise((r) => setTimeout(r, 50 * 2 ** Math.min(i, 5)));
+    }
+  }
+}
 
-// Barcode lookup: asks Open Food Facts (a free, open product database) about a barcode.
-// Goes through the server so the request carries a proper User-Agent, and answers are cached.
-const OFF_FIELDS = "code,product_name,product_name_en,generic_name,brands,quantity,product_quantity,product_quantity_unit,serving_size,serving_quantity,image_front_small_url,image_front_url,nutriments,nutriscore_grade,categories_tags";
-const barcodeCache = new Map();
-app.get("/api/barcode/:code", async (req, res) => {
-  const code = String(req.params.code || "").replace(/\D/g, "");
-  if (code.length < 6 || code.length > 14) return res.status(400).json({ error: "A barcode is 6 to 14 digits." });
-  if (barcodeCache.has(code)) return res.json(barcodeCache.get(code));
-  try {
-    const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}`, {
-      headers: { "User-Agent": "Larder/1.0 (personal home pantry app)" },
-      signal: AbortSignal.timeout(10000),
+async function exists(file) {
+  try { await access(file); return true; }
+  catch { return false; }
+}
+
+export async function createApp(dataDir = path.join(here, "data")) {
+  const ADMIN_USERNAME = (process.env.ADMIN_USERNAME || "LarderA").trim().toLowerCase();
+  const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || "LarderAdmin!1";
+  const TEST_USERNAME = (process.env.TEST_USERNAME || "TestU").trim().toLowerCase();
+  const TEST_PASSWORD = process.env.TEST_PASSWORD || "TestUser1!";
+  await mkdir(path.join(dataDir, "users"), { recursive: true });
+  const accountsFile = path.join(dataDir, "accounts.json");
+  const sessionsFile = path.join(dataDir, "sessions.json");
+  const queues = new Map();
+
+  function enqueue(key, fn) {
+    const prev = queues.get(key) || Promise.resolve();
+    const run = prev.catch(() => {}).then(fn);
+    queues.set(key, run);
+    return run;
+  }
+
+  async function readJson(file, fallback) {
+    try { return JSON.parse(await readFile(file, "utf8")); }
+    catch (err) {
+      if (err.code === "ENOENT") return fallback;
+      throw err;
+    }
+  }
+
+  async function writeJson(file, value) {
+    const tmp = file + ".tmp";
+    await writeFile(tmp, JSON.stringify(value, null, 2));
+    await renameWithRetry(tmp, file);
+  }
+
+  const readAccounts = () => readJson(accountsFile, []);
+  const readSessions = () => readJson(sessionsFile, []);
+
+  function withAccounts(fn) {
+    return enqueue(accountsFile, async () => {
+      const accounts = await readJson(accountsFile, []);
+      const result = await fn(accounts);
+      await writeJson(accountsFile, accounts);
+      return result;
     });
-    if (r.status === 404) { const out = { status: 0, code }; barcodeCache.set(code, out); return res.json(out); }
-    if (!r.ok) return res.status(502).json({ error: `Open Food Facts answered ${r.status}. Try again.` });
-    const data = await r.json();
-    const out = { status: data.status ? 1 : 0, code, product: data.product || null };
-    barcodeCache.set(code, out);
-    res.json(out);
-  } catch (err) {
-    console.error("Barcode lookup failed", err.message);
-    res.status(502).json({ error: "Couldn't reach Open Food Facts. Check your internet connection." });
   }
-});
 
-// Chef route goes before the generic /api/:col routes so "chef" isn't treated as a list name.
-app.post("/api/chef", async (req, res) => {
-  const prompt = req.body?.prompt;
-  if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 20000) {
-    return res.status(400).json({ code: "bad_request", error: "Missing or too-long recipe request." });
-  }
-  if (!process.env.ANTHROPIC_API_KEY) {
-    return res.status(503).json({ code: "no_key", error: "Add ANTHROPIC_API_KEY to the .env file and restart the server." });
-  }
-  try {
-    const response = await getClient().beta.messages.parse({
-      model: MODEL,
-      max_tokens: 16000,
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default", // if the main model declines, the API retries on a fallback model
-      output_config: { effort: "medium", format: betaZodOutputFormat(Menu) },
-      system: SYSTEM,
-      messages: [{ role: "user", content: prompt }],
+  function withSessions(fn) {
+    return enqueue(sessionsFile, async () => {
+      const sessions = await readJson(sessionsFile, []);
+      const result = await fn(sessions);
+      await writeJson(sessionsFile, sessions);
+      return result;
     });
-    if (response.stop_reason === "refusal") {
-      return res.status(422).json({ code: "refused", error: "Chef Claude can't help with that request. Try rewording it." });
-    }
-    if (!response.parsed_output) {
-      return res.status(502).json({ code: "bad_output", error: "Chef Claude's answer was incomplete. Try again." });
-    }
-    res.json(response.parsed_output);
-  } catch (err) {
-    if (err instanceof Anthropic.AuthenticationError) {
-      return res.status(401).json({ code: "no_key", error: "Your Anthropic API key was rejected. Check ANTHROPIC_API_KEY in .env." });
-    }
-    if (err instanceof Anthropic.RateLimitError) {
-      return res.status(429).json({ code: "rate_limited", error: "Too many requests. Try again in a minute." });
-    }
-    if (err instanceof Anthropic.APIError) {
-      console.error("Claude API error", err.status, err.message);
-      return res.status(502).json({ code: "api_error", error: `Claude API error (${err.status ?? "network"}).` });
-    }
-    console.error(err);
-    res.status(500).json({ code: "error", error: "Something went wrong on the server." });
   }
-});
 
-app.post("/api/:col", async (req, res) => {
-  const { col } = req.params;
-  if (!COLLECTIONS.has(col)) return res.status(404).json({ error: "Unknown list." });
-  if (!isPlainObject(req.body)) return res.status(400).json({ error: "Send a JSON object." });
-  const doc = { ...req.body, id: safeId(req.body.id) || randomUUID() };
-  db[col] = db[col].filter((d) => d.id !== doc.id);
-  db[col].push(doc);
-  await save();
-  res.status(201).json(doc);
-});
+  function kitchenFile(userId) {
+    return path.join(dataDir, "users", userId + ".json");
+  }
 
-app.patch("/api/:col/:id", async (req, res) => {
-  const { col, id } = req.params;
-  if (!COLLECTIONS.has(col)) return res.status(404).json({ error: "Unknown list." });
-  if (!isPlainObject(req.body)) return res.status(400).json({ error: "Send a JSON object." });
-  const doc = db[col].find((d) => d.id === id);
-  if (!doc) return res.status(404).json({ error: "Not found." });
-  const { id: _ignored, ...changes } = req.body;
-  Object.assign(doc, changes);
-  await save();
-  res.json(doc);
-});
+  async function readKitchen(userId) {
+    return normalizeKitchen(await readJson(kitchenFile(userId), null));
+  }
 
-app.delete("/api/:col/:id", async (req, res) => {
-  const { col, id } = req.params;
-  if (!COLLECTIONS.has(col)) return res.status(404).json({ error: "Unknown list." });
-  const before = db[col].length;
-  db[col] = db[col].filter((d) => d.id !== id);
-  if (db[col].length === before) return res.status(404).json({ error: "Not found." });
-  await save();
-  res.status(204).end();
-});
+  function writeKitchen(userId, kitchen) {
+    return enqueue("kitchen:" + userId, () => writeJson(kitchenFile(userId), normalizeKitchen(kitchen)));
+  }
 
-await load();
-app.listen(PORT, HOST, () => {
-  console.log(`Larder is running at http://${HOST}:${PORT}`);
-  if (!process.env.ANTHROPIC_API_KEY) console.log("Chef Claude is off until you add ANTHROPIC_API_KEY to .env.");
-});
+  async function seedAdmin() {
+    const passwordHash = await bcrypt.hash(ADMIN_PASSWORD, SALT_ROUNDS);
+    const admin = await withAccounts((accounts) => {
+      let row = accounts.find((u) => u.username === ADMIN_USERNAME);
+      if (!row) {
+        row = {
+          id: accounts.reduce((max, u) => Math.max(max, Number(u.id) || 0), 0) + 1,
+          fName: "Larder",
+          lName: "Admin",
+          email: "admin@larder.local",
+          username: ADMIN_USERNAME,
+          passwordHash,
+          role: "admin",
+          createdAt: new Date().toISOString(),
+          lastSignIn: null,
+        };
+        accounts.push(row);
+      }
+      return row;
+    });
+    if (!(await exists(kitchenFile(admin.id)))) await writeKitchen(admin.id, emptyKitchen());
+    return admin;
+  }
+
+  function isoInDays(days) {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    const m = String(d.getMonth() + 1).padStart(2, "0");
+    const day = String(d.getDate()).padStart(2, "0");
+    return d.getFullYear() + "-" + m + "-" + day;
+  }
+
+  function sampleKitchen() {
+    const rows = [
+      ["eggs", "fridge", 12, "pc", 21, 143, 50],
+      ["milk", "fridge", 0.5, "gal", 4, 61, 0],
+      ["cheddar cheese", "fridge", 8, "oz", 20, 403, 0],
+      ["spinach", "fridge", 5, "oz", 2, 23, 0],
+      ["bell pepper", "fridge", 2, "pc", 6, 31, 120],
+      ["chicken breast", "fridge", 1, "lb", 1, 165, 0],
+      ["onion", "pantry", 4, "pc", 30, 40, 110],
+      ["garlic", "pantry", 8, "pc", 45, 149, 5],
+      ["pasta", "pantry", 1, "lb", 400, 371, 0],
+      ["rice", "pantry", 2, "lb", 500, 360, 0],
+      ["canned tomatoes", "pantry", 2, "can", 365, 32, 0],
+      ["olive oil", "pantry", 16, "floz", 300, 884, 0],
+      ["black beans", "pantry", 1, "can", 365, 132, 0],
+      ["tortillas", "pantry", 8, "pc", 9, 310, 45],
+      ["frozen peas", "freezer", 1, "lb", 200, 81, 0],
+    ];
+    const kitchen = emptyKitchen();
+    const now = Date.now();
+    kitchen.items = rows.map(([name, location, qty, unit, days, kcal100, piece], i) => ({
+      id: "ex" + (i + 1),
+      name,
+      foodKey: name,
+      location,
+      qty,
+      fullQty: qty,
+      unit,
+      kcal100,
+      piece,
+      expires: isoInDays(days),
+      example: true,
+      addedAt: now,
+    }));
+    return kitchen;
+  }
+
+  async function seedTestUser() {
+    let created = false;
+    const user = await withAccounts(async (accounts) => {
+      let row = accounts.find((u) => u.username === TEST_USERNAME);
+      if (row) return row;
+      created = true;
+      row = {
+        id: accounts.reduce((max, u) => Math.max(max, Number(u.id) || 0), 0) + 1,
+        fName: "Test",
+        lName: "User",
+        email: "test@larder.local",
+        username: TEST_USERNAME,
+        passwordHash: await bcrypt.hash(TEST_PASSWORD, SALT_ROUNDS),
+        role: "user",
+        createdAt: new Date().toISOString(),
+        lastSignIn: null,
+      };
+      accounts.push(row);
+      return row;
+    });
+    if (created) await writeKitchen(user.id, sampleKitchen());
+    return user;
+  }
+
+  async function migrateLegacy(admin) {
+    const legacy = path.join(dataDir, "larder.json");
+    const copy = path.join(dataDir, "larder.pre-users.json");
+    if (!(await exists(legacy)) || await exists(copy)) return;
+    const raw = await readFile(legacy, "utf8");
+    await writeFile(copy, raw);
+    await writeKitchen(admin.id, normalizeKitchen(JSON.parse(raw)));
+    await unlink(legacy);
+  }
+
+  function validateRegistration(body) {
+    const fName = text(body?.fName);
+    const lName = text(body?.lName);
+    const email = text(body?.email).toLowerCase();
+    const username = text(body?.username).toLowerCase();
+    const password = typeof body?.password === "string" ? body.password : "";
+    const confirm = typeof body?.confirmPassword === "string" ? body.confirmPassword : "";
+    if (!fName) return { message: "First name is required." };
+    if (!lName) return { message: "Last name is required." };
+    if (!email) return { message: "Email is required." };
+    if (!EMAIL_RE.test(email)) return { message: "Enter a valid email address." };
+    if (!username) return { message: "Username is required." };
+    if (!password.trim()) return { message: "Password is required." };
+    if (password.length < 8) return { message: "Password must be at least 8 characters." };
+    if (password !== confirm) return { message: "Passwords do not match." };
+    return { fName, lName, email, username, password };
+  }
+
+  async function issueSession(user) {
+    const now = Date.now();
+    const token = await withSessions((sessions) => {
+      for (let i = sessions.length - 1; i >= 0; i--) {
+        if (new Date(sessions[i].expirationDate).getTime() <= now) sessions.splice(i, 1);
+      }
+      let session = sessions.find((s) => s.userId === user.id);
+      if (!session) {
+        session = {
+          token: randomBytes(32).toString("hex"),
+          userId: user.id,
+          expirationDate: new Date(now + SESSION_MS).toISOString(),
+        };
+        sessions.push(session);
+      }
+      return session.token;
+    });
+    await withAccounts((accounts) => {
+      const row = accounts.find((u) => u.id === user.id);
+      if (row) row.lastSignIn = new Date().toISOString();
+    });
+    return token;
+  }
+
+  async function userFromToken(token) {
+    if (!token) return null;
+    const now = Date.now();
+    const sessions = await readSessions();
+    const session = sessions.find((s) => s.token === token && new Date(s.expirationDate).getTime() > now);
+    if (!session) return null;
+    const accounts = await readAccounts();
+    return accounts.find((u) => u.id === session.userId) || null;
+  }
+
+  function requireUser(req, res, next) {
+    const header = req.get("authorization") || "";
+    const match = header.match(/^Bearer\s+(\S+)\s*$/i);
+    if (!match) return res.status(401).json({ message: "Please sign in again." });
+    userFromToken(match[1]).then((user) => {
+      if (!user) return res.status(401).json({ message: "Please sign in again." });
+      req.user = user;
+      req.token = match[1];
+      next();
+    }).catch(next);
+  }
+
+  function requireAdmin(req, res, next) {
+    if (req.user?.role !== "admin") return res.status(403).json({ message: "Admin only." });
+    next();
+  }
+
+  const admin = await seedAdmin();
+  await migrateLegacy(admin);
+  await seedTestUser();
+
+  const app = express();
+  app.use(express.json({ limit: "1mb" }));
+
+  app.get("/", (req, res) => res.sendFile(path.join(here, "index.html")));
+  app.get("/index.html", (req, res) => res.sendFile(path.join(here, "index.html")));
+
+  app.get("/api/health", (req, res) => {
+    res.json({ app: "larder", chef: Boolean(process.env.ANTHROPIC_API_KEY) });
+  });
+
+  app.post("/api/auth/register", async (req, res) => {
+    const parsed = validateRegistration(req.body);
+    if (parsed.message) return res.status(400).json({ message: parsed.message });
+    const passwordHash = await bcrypt.hash(parsed.password, SALT_ROUNDS);
+    let taken = null;
+    const user = await withAccounts((accounts) => {
+      if (accounts.some((u) => u.username === parsed.username)) { taken = "Username is already taken."; return null; }
+      if (accounts.some((u) => u.email === parsed.email)) { taken = "Email is already registered."; return null; }
+      const row = {
+        id: accounts.reduce((max, u) => Math.max(max, Number(u.id) || 0), 0) + 1,
+        fName: parsed.fName,
+        lName: parsed.lName,
+        email: parsed.email,
+        username: parsed.username,
+        passwordHash,
+        role: "user",
+        createdAt: new Date().toISOString(),
+        lastSignIn: null,
+      };
+      accounts.push(row);
+      return row;
+    });
+    if (!user) return res.status(400).json({ message: taken });
+    await writeKitchen(user.id, emptyKitchen());
+    const token = await issueSession(user);
+    res.status(201).json(publicUser(user, token));
+  });
+
+  app.post("/api/auth/login", async (req, res) => {
+    const username = text(req.body?.username).toLowerCase();
+    const password = typeof req.body?.password === "string" ? req.body.password : "";
+    if (!username) return res.status(400).json({ message: "Username is required." });
+    if (!password.trim()) return res.status(400).json({ message: "Password is required." });
+    const accounts = await readAccounts();
+    const user = accounts.find((u) => u.username === username);
+    const ok = user ? await bcrypt.compare(password, user.passwordHash) : false;
+    if (!ok) return res.status(401).json({ message: "Invalid username or password." });
+    const token = await issueSession(user);
+    res.json(publicUser(user, token));
+  });
+
+  app.post("/api/auth/logout", requireUser, async (req, res) => {
+    await withSessions((sessions) => {
+      const kept = sessions.filter((s) => s.token !== req.token);
+      sessions.splice(0, sessions.length, ...kept);
+    });
+    res.status(204).end();
+  });
+
+  app.get("/api/auth/me", requireUser, (req, res) => {
+    res.json(publicUser(req.user));
+  });
+
+  const adminLogFile = path.join(dataDir, "admin-log.json");
+
+  function logAdmin(adminId, action, targetUserId) {
+    return enqueue(adminLogFile, async () => {
+      const rows = await readJson(adminLogFile, []);
+      rows.push({ adminId, action, targetUserId, date: new Date().toISOString() });
+      await writeJson(adminLogFile, rows);
+    });
+  }
+
+  function sameId(a, b) {
+    return String(a) === String(b);
+  }
+
+  function guardAdminTarget(accounts, target, actorId, removingAdmin) {
+    if (!target) return { status: 404, message: "Not found." };
+    const self = sameId(target.id, actorId);
+    // The built-in admin changing their own account always gets the self message,
+    // even when they are the only admin. Anyone else who would remove the last admin is stopped first.
+    if (self && target.username === ADMIN_USERNAME) {
+      return { status: 400, message: "You can't change your own account here." };
+    }
+    const admins = accounts.filter((u) => u.role === "admin").length;
+    if (removingAdmin && target.role === "admin" && admins <= 1) {
+      return { status: 400, message: "Larder needs at least one admin." };
+    }
+    if (self) return { status: 400, message: "You can't change your own account here." };
+    if (target.username === ADMIN_USERNAME) return { status: 400, message: "The main admin account can't be changed." };
+    return null;
+  }
+
+  function inviteMatches(invite, user) {
+    if (typeof invite === "string") return invite.trim().toLowerCase() === user.username;
+    if (!invite || typeof invite !== "object") return false;
+    if (invite.userId != null && sameId(invite.userId, user.id)) return true;
+    if (typeof invite.username === "string" && invite.username.trim().toLowerCase() === user.username) return true;
+    return false;
+  }
+
+  async function detachFromHouseholds(user, accounts) {
+    const indexFile = path.join(dataDir, "households.json");
+    if (!(await exists(indexFile))) return;
+    const list = await readJson(indexFile, []);
+    if (!Array.isArray(list)) return;
+    const next = [];
+    for (const house of list) {
+      if (!house || typeof house !== "object") continue;
+      const members = Array.isArray(house.memberIds) ? house.memberIds : [];
+      const invites = Array.isArray(house.invites) ? house.invites : [];
+      const wasMember = members.some((id) => sameId(id, user.id)) || sameId(house.ownerId, user.id);
+      const nextInvites = invites.filter((invite) => !inviteMatches(invite, user));
+      if (!wasMember && nextInvites.length === invites.length) { next.push(house); continue; }
+      const remaining = members.filter((id) => !sameId(id, user.id));
+      if (!remaining.length) {
+        if (house.id != null) {
+          const shared = path.join(dataDir, "households", house.id + ".json");
+          if (await exists(shared)) await unlink(shared);
+        }
+        continue;
+      }
+      let ownerId = house.ownerId;
+      if (sameId(ownerId, user.id)) {
+        const people = accounts.filter((account) => remaining.some((id) => sameId(id, account.id)));
+        people.sort((a, b) => {
+          const delta = new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime();
+          if (delta) return delta;
+          return Number(a.id) - Number(b.id);
+        });
+        ownerId = people.length ? people[0].id : remaining[0];
+      }
+      next.push({ ...house, ownerId, memberIds: remaining, invites: nextInvites });
+    }
+    await writeJson(indexFile, next);
+  }
+
+  async function backupKitchen(userId) {
+    const folder = path.join(dataDir, "deleted");
+    await mkdir(folder, { recursive: true });
+    const stamp = new Date().toISOString().replace(/[:.]/g, "");
+    const dest = path.join(folder, userId + "-" + stamp + ".json");
+    const src = kitchenFile(userId);
+    if (await exists(src)) await copyFile(src, dest);
+    else await writeFile(dest, JSON.stringify(emptyKitchen(), null, 2));
+    if (await exists(src)) await unlink(src);
+    return dest;
+  }
+
+  app.get("/api/admin/users", requireUser, requireAdmin, async (req, res) => {
+    const accounts = await readAccounts();
+    const users = [];
+    for (const user of accounts) {
+      const kitchen = await readKitchen(user.id);
+      users.push(adminView(user, kitchen.items.length));
+    }
+    res.json(users);
+  });
+
+  app.patch("/api/admin/users/:id/role", requireUser, requireAdmin, async (req, res) => {
+    const role = req.body?.role;
+    if (role !== "admin" && role !== "user") return res.status(400).json({ message: "Role must be admin or user." });
+    let blocked = null;
+    let updated = null;
+    await withAccounts((rows) => {
+      const target = rows.find((u) => sameId(u.id, req.params.id));
+      blocked = guardAdminTarget(rows, target, req.user.id, role === "user");
+      if (blocked) return;
+      target.role = role;
+      updated = { ...target };
+    });
+    if (blocked) return res.status(blocked.status).json({ message: blocked.message });
+    await logAdmin(req.user.id, role === "admin" ? "promote" : "demote", updated.id);
+    const kitchen = await readKitchen(updated.id);
+    res.json(adminView(updated, kitchen.items.length));
+  });
+
+  app.delete("/api/admin/users/:id", requireUser, requireAdmin, async (req, res) => {
+    const accounts = await readAccounts();
+    const target = accounts.find((u) => sameId(u.id, req.params.id));
+    const blocked = guardAdminTarget(accounts, target, req.user.id, true);
+    if (blocked) return res.status(blocked.status).json({ message: blocked.message });
+    await backupKitchen(target.id);
+    await withSessions((sessions) => {
+      const kept = sessions.filter((s) => !sameId(s.userId, target.id));
+      sessions.splice(0, sessions.length, ...kept);
+    });
+    await detachFromHouseholds(target, accounts);
+    await withAccounts((rows) => {
+      const kept = rows.filter((u) => !sameId(u.id, target.id));
+      rows.splice(0, rows.length, ...kept);
+    });
+    await logAdmin(req.user.id, "delete", target.id);
+    res.status(204).end();
+  });
+
+  app.use("/api", requireUser);
+
+  app.get("/api/state", async (req, res) => {
+    res.json(await readKitchen(req.user.id));
+  });
+
+  app.put("/api/prefs", async (req, res) => {
+    if (!isPlainObject(req.body)) return res.status(400).json({ error: "Preferences must be an object." });
+    const kitchen = await readKitchen(req.user.id);
+    kitchen.prefs = req.body;
+    await writeKitchen(req.user.id, kitchen);
+    res.json(kitchen.prefs);
+  });
+
+  const OFF_FIELDS = "code,product_name,product_name_en,generic_name,brands,quantity,product_quantity,product_quantity_unit,serving_size,serving_quantity,image_front_small_url,image_front_url,nutriments,nutriscore_grade,categories_tags";
+  const barcodeCache = new Map();
+  app.get("/api/barcode/:code", async (req, res) => {
+    const code = String(req.params.code || "").replace(/\D/g, "");
+    if (code.length < 6 || code.length > 14) return res.status(400).json({ error: "A barcode is 6 to 14 digits." });
+    if (barcodeCache.has(code)) return res.json(barcodeCache.get(code));
+    try {
+      const r = await fetch(`https://world.openfoodfacts.org/api/v2/product/${code}.json?fields=${OFF_FIELDS}`, {
+        headers: { "User-Agent": "Larder/1.0 (personal home pantry app)" },
+        signal: AbortSignal.timeout(10000),
+      });
+      if (r.status === 404) { const out = { status: 0, code }; barcodeCache.set(code, out); return res.json(out); }
+      if (!r.ok) return res.status(502).json({ error: `Open Food Facts answered ${r.status}. Try again.` });
+      const data = await r.json();
+      const out = { status: data.status ? 1 : 0, code, product: data.product || null };
+      barcodeCache.set(code, out);
+      res.json(out);
+    } catch (err) {
+      console.error("Barcode lookup failed", err.message);
+      res.status(502).json({ error: "Couldn't reach Open Food Facts. Check your internet connection." });
+    }
+  });
+
+  app.post("/api/chef", async (req, res) => {
+    const prompt = req.body?.prompt;
+    if (typeof prompt !== "string" || !prompt.trim() || prompt.length > 20000) {
+      return res.status(400).json({ code: "bad_request", error: "Missing or too-long recipe request." });
+    }
+    if (!process.env.ANTHROPIC_API_KEY) {
+      return res.status(503).json({ code: "no_key", error: "Add ANTHROPIC_API_KEY to the .env file and restart the server." });
+    }
+    try {
+      const response = await getClient().beta.messages.parse({
+        model: MODEL,
+        max_tokens: 16000,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        output_config: { effort: "medium", format: betaZodOutputFormat(Menu) },
+        system: SYSTEM,
+        messages: [{ role: "user", content: prompt }],
+      });
+      if (response.stop_reason === "refusal") {
+        return res.status(422).json({ code: "refused", error: "Chef Claude can't help with that request. Try rewording it." });
+      }
+      if (!response.parsed_output) {
+        return res.status(502).json({ code: "bad_output", error: "Chef Claude's answer was incomplete. Try again." });
+      }
+      res.json(response.parsed_output);
+    } catch (err) {
+      if (err instanceof Anthropic.AuthenticationError) {
+        return res.status(401).json({ code: "no_key", error: "Your Anthropic API key was rejected. Check ANTHROPIC_API_KEY in .env." });
+      }
+      if (err instanceof Anthropic.RateLimitError) {
+        return res.status(429).json({ code: "rate_limited", error: "Too many requests. Try again in a minute." });
+      }
+      if (err instanceof Anthropic.APIError) {
+        console.error("Claude API error", err.status, err.message);
+        return res.status(502).json({ code: "api_error", error: `Claude API error (${err.status ?? "network"}).` });
+      }
+      console.error(err);
+      res.status(500).json({ code: "error", error: "Something went wrong on the server." });
+    }
+  });
+
+  app.post("/api/:col", async (req, res) => {
+    const { col } = req.params;
+    if (!COLLECTIONS.has(col)) return res.status(404).json({ error: "Unknown list." });
+    if (!isPlainObject(req.body)) return res.status(400).json({ error: "Send a JSON object." });
+    const kitchen = await readKitchen(req.user.id);
+    const doc = { ...req.body, id: safeId(req.body.id) || randomUUID() };
+    kitchen[col] = kitchen[col].filter((d) => d.id !== doc.id);
+    kitchen[col].push(doc);
+    await writeKitchen(req.user.id, kitchen);
+    res.status(201).json(doc);
+  });
+
+  app.patch("/api/:col/:id", async (req, res) => {
+    const { col, id } = req.params;
+    if (!COLLECTIONS.has(col)) return res.status(404).json({ error: "Unknown list." });
+    if (!isPlainObject(req.body)) return res.status(400).json({ error: "Send a JSON object." });
+    const kitchen = await readKitchen(req.user.id);
+    const doc = kitchen[col].find((d) => d.id === id);
+    if (!doc) return res.status(404).json({ error: "Not found." });
+    const { id: _ignored, ...changes } = req.body;
+    Object.assign(doc, changes);
+    await writeKitchen(req.user.id, kitchen);
+    res.json(doc);
+  });
+
+  app.delete("/api/:col/:id", async (req, res) => {
+    const { col, id } = req.params;
+    if (!COLLECTIONS.has(col)) return res.status(404).json({ error: "Unknown list." });
+    const kitchen = await readKitchen(req.user.id);
+    const before = kitchen[col].length;
+    kitchen[col] = kitchen[col].filter((d) => d.id !== id);
+    if (kitchen[col].length === before) return res.status(404).json({ error: "Not found." });
+    await writeKitchen(req.user.id, kitchen);
+    res.status(204).end();
+  });
+
+  return app;
+}
+
+const entry = process.argv[1] ? path.resolve(process.argv[1]) : "";
+const self = fileURLToPath(import.meta.url);
+const isDirect = entry && path.normalize(entry).toLowerCase() === path.normalize(self).toLowerCase();
+if (isDirect) {
+  const app = await createApp();
+  app.listen(PORT, HOST, () => {
+    console.log(`Larder is running at http://${HOST}:${PORT}`);
+    if (!process.env.ANTHROPIC_API_KEY) console.log("Chef Claude is off until you add ANTHROPIC_API_KEY to .env.");
+  });
+}

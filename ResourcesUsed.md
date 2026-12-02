@@ -6,7 +6,7 @@ This file lists the AI tools, services, libraries, and other resources used to b
 
 ## 1. Project overview
 
-Larder is a home kitchen app for the food in the pantry, fridge, and freezer, with quantities and use-by dates. Chef Claude generates recipes from that inventory, and the Shopping List collects ingredients those recipes need that are not already on hand. The same app tracks calories and macros, water intake, and barcode lookup so a package can be added to the kitchen or logged as eaten.
+Larder is a home kitchen app for the food in the pantry, fridge, and freezer, with quantities and use-by dates. Each person signs in to their own kitchen. An admin account can see who has signed up. Chef Claude generates recipes from that inventory, and the Shopping List collects ingredients those recipes need that are not already on hand. The same app tracks calories and macros, water intake, and barcode lookup so a package can be added to the kitchen or logged as eaten.
 
 ## 2. AI tools used to build the project
 
@@ -16,7 +16,7 @@ These are the tools used while making the project, not the model the running app
 | --- | --- | --- | --- |
 | Claude (Anthropic), through Claude Code / claude.ai projects | AI assistant | Planned and wrote the original app (server, UI, recipe generation, barcode feature), ran it locally, made backups and checkpoints, and wrote prompts for the other tools. | [claude.ai](https://claude.ai) · [Claude Code](https://docs.anthropic.com/en/docs/claude-code) **(verify the exact product page)** |
 | Google Gemini | AI assistant | Produced the initial UI design file and direction (`gemini-design-prompt.md`, `larder-design.css`) and generated the Pantry L logo and lockup (`assets/larder-logos.jpg`). | [gemini.google.com](https://gemini.google.com) **(verify)** |
-| Cursor | AI code editor | Redesigned the GUI (fridge, pantry, and freezer outlines, layout and scrollbar fixes, header logo), removed the voice feature, and added the Shopping List page. | [cursor.com](https://cursor.com) |
+| Cursor | AI code editor | Redesigned the GUI (fridge, pantry, and freezer outlines, layout and scrollbar fixes, header logo), removed the voice feature, added the Shopping List page, and added sign-in with per-person kitchens and an Admin tab. | [cursor.com](https://cursor.com) |
 
 The repo contains `checkpoints/` (including `checkpoints/2026-11-20-barcode/`) and `backup-2026-12-01-before-cursor/`. `README.md` still describes a voice assistant and `POST /api/assistant`. The current `server.js` and `index.html` do not include that route or browser speech recognition.
 
@@ -55,7 +55,7 @@ No other model API is called from `server.js` or `index.html`.
 
 ## 5. Libraries and frameworks
 
-Versions below are the ones pinned in `package-lock.json`. `package.json` declares the ranges `^1.8.0`, `^5.1.0`, and `^4.1.0`. Node.js is required at `>=22.9` in `package.json` (`>=22` in the lockfile).
+Versions below are the ones pinned in `package-lock.json`. `package.json` declares the ranges `^1.8.0`, `^6.0.0`, `^5.1.0`, and `^4.1.0`. Node.js is required at `>=22.9` in `package.json` (`>=22` in the lockfile).
 
 | Name | Type | Used for | Link |
 | --- | --- | --- | --- |
@@ -63,6 +63,9 @@ Versions below are the ones pinned in `package-lock.json`. `package.json` declar
 | express 5.3.0 | Server library | HTTP server, JSON body parsing, and the `/api` routes. | [expressjs.com](https://expressjs.com) |
 | @anthropic-ai/sdk 1.8.0 | API client | Chef Claude requests (`beta.messages.parse`). | [github.com/anthropics/anthropic-sdk-typescript](https://github.com/anthropics/anthropic-sdk-typescript) |
 | zod 4.6.7 | Schema library | Recipe JSON shape (`Menu`, `Dish`, `Ingredient`) for structured output. | [zod.dev](https://zod.dev) |
+| bcrypt 6.0.0 | Password hashing library | Hashes account passwords with `SALT_ROUNDS = 10` in `server.js`. Hashes are stored in `data/accounts.json` and are not sent back to the browser. Sessions are random tokens in `data/sessions.json`, not JWTs, so jsonwebtoken is not used. | [github.com/kelektiv/node.bcrypt.js](https://github.com/kelektiv/node.bcrypt.js) |
+| supertest 7.3.2 | Test library (devDependency) | HTTP checks in `test/users-auth.test.js`, run with `npm test` (`node --test`). | [github.com/ladjs/supertest](https://github.com/ladjs/supertest) |
+| jsdom 31.0.1 | Test library (devDependency) | Loads `index.html` in `test/sign-out-form.test.js` to check that Sign out clears the form and the previous kitchen. | [github.com/jsdom/jsdom](https://github.com/jsdom/jsdom) |
 | @zxing/library 0.21.3 | Barcode library, loaded in the browser | Fallback scanner from `https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js` when the browser has no `BarcodeDetector`. README lists the license as Apache-2.0. | [github.com/zxing-js/library](https://github.com/zxing-js/library) |
 
 The front end is plain HTML, CSS, and JavaScript in `index.html`. There is no React, Vue, or other UI framework in `package.json`.
