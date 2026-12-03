@@ -1,0 +1,22 @@
+{
+  "items": [
+    {
+      "id": "lmx6ezxknyr5w",
+      "name": "Zestfruit",
+      "foodKey": "",
+      "location": "fridge",
+      "qty": 1,
+      "unit": "oz",
+      "kcal100": 42.3,
+      "piece": 0,
+      "expires": "2026-12-20",
+      "fullQty": 1,
+      "addedAt": 1796233415350
+    }
+  ],
+  "log": [],
+  "saved": [],
+  "water": [],
+  "shop": [],
+  "prefs": {}
+}

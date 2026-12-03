@@ -30,7 +30,7 @@ test("receipt route returns a validated list and rejects a bad photo reading", a
     assert.equal(missing.status, 401);
     const ok = await request(good.app).post("/api/receipt").set({ Authorization: "Bearer " + good.ada.body.token }).send({ image: "abc", mediaType: "image/jpeg" });
     assert.equal(ok.status, 200);
-    assert.deepEqual(ok.body.items, [milk]);
+    assert.deepEqual(ok.body.items, [{ ...milk, category: "dairy" }]);
   } finally { await good.close(); }
 
   const bad = await signedApp({ items: [{ name: "Milk" }] });

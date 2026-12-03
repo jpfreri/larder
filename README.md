@@ -14,6 +14,26 @@ Larder is a cozy kitchen inventory app. Use it to:
 
 All amounts are in US kitchen measures (cups, tbsp, oz, lb, °F). The app keeps grams behind the scenes for the calorie math.
 
+## Where food is stored
+
+Each item has a category. The category decides which areas are allowed. Add food, Edit, drag onto a shelf, a receipt line, and the shopping list all use the same rules. A shopping row shows 🧊 Fridge, 🥫 Pantry, or ❄️ Freezer, and you can switch it only to another allowed area. Checking food off and **Move bought items to kitchen** puts each line in that area, with a use-by date for the category, and merges it with the same name already there.
+
+| Category | Allowed areas | Default |
+| --- | --- | --- |
+| Fresh meat, poultry, fish | Fridge or Freezer | Fridge |
+| Frozen foods | Freezer | Freezer |
+| Dairy and eggs | Fridge. Butter and cheese may also go in the Freezer | Fridge |
+| Fresh produce that needs cold | Fridge | Fridge |
+| Countertop produce (potatoes, onions, garlic, bananas, tomatoes, avocados, winter squash) | Pantry | Pantry |
+| Bread and baked goods | Pantry or Freezer | Pantry |
+| Deli, leftovers, opened sauces, tofu, fresh pasta | Fridge or Freezer | Fridge |
+| Canned goods, dry goods, snacks, unopened shelf-stable drinks | Pantry | Pantry |
+| Condiments | Pantry until opened, then Fridge | Pantry |
+| Drinks that need cold once opened (juice, milk alternatives) | Pantry until opened, then Fridge | Pantry |
+| Other / unknown | Fridge, Pantry, or Freezer, flagged "check storage" | Pantry |
+
+Moving something into the Freezer extends its use-by date (meat gets 90 more days) and tags it "frozen on" that day. Milk in the Pantry, or ice cream in the Fridge, is rejected.
+
 ## Run it on your computer
 
 1. Install **Node.js 22.9 or newer** from https://nodejs.org.
@@ -29,6 +49,16 @@ All amounts are in US kitchen measures (cups, tbsp, oz, lb, °F). The app keeps 
    npm start
    ```
 5. Open **http://localhost:3000** in your browser.
+
+## Send a prototype
+
+The same running server is both the website and the installable app. Testers open one HTTPS address. In Chrome or Edge they can choose **Install Larder**. On an iPhone they tap **Share**, then **Add to Home Screen**. The icon opens full screen, with the same sign-in and the same kitchen as the website.
+
+A public host has to reach the process, so set `HOST=0.0.0.0` there. Leave `HOST=localhost` on your own computer. Put `ANTHROPIC_API_KEY` only in the host's environment. Testers never see that key, and Chef Claude spends from it, so set a limit in the Anthropic console. Change `ADMIN_PASSWORD` before anyone else can open the site. The default `LarderAdmin!1` is only for your computer.
+
+`render.yaml` is a [Render](https://render.com) web service. Connect this repo, let Render create the service, and fill in `ANTHROPIC_API_KEY` when it asks. Render's free disk is wiped when the service restarts, so kitchens disappear on the next deploy. Attach a persistent disk mounted at `data/` if testers should keep what they add.
+
+Each tester creates their own account on the sign-in page. Kitchens stay on that server, in `data/users/`.
 
 ## Sign in
 

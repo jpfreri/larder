@@ -1066,6 +1066,9 @@
   "water": [],
   "shop": [],
   "prefs": {
-    "onlyReady": false
+    "onlyReady": false,
+    "shopSkip": [
+      "milk"
+    ]
   }
 }

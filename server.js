@@ -7,16 +7,23 @@ import Anthropic from "@anthropic-ai/sdk";
 import bcrypt from "bcrypt";
 import { z } from "zod";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import { readFile, writeFile, rename, mkdir, unlink, access, copyFile } from "node:fs/promises";
+import { readFile, writeFile, rename, mkdir, unlink, access, copyFile, readdir } from "node:fs/promises";
+import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID, randomBytes } from "node:crypto";
+import vm from "node:vm";
+
+const storageContext = vm.createContext({ console });
+vm.runInContext(readFileSync(new URL("./storage-rules.js", import.meta.url), "utf8"), storageContext, { filename: "storage-rules.js" });
+const StorageRules = storageContext.StorageRules;
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "localhost";
 const COLLECTIONS = new Set(["items", "log", "saved", "water", "shop"]);
-const MODEL = "claude-opus-5-5";
+const MODEL = process.env.CLAUDE_MODEL || "claude-haiku-4-5";
+const CHEF_MAX_TOKENS = 3200;
 const SALT_ROUNDS = 10;
 const SESSION_MS = 24 * 60 * 60 * 1000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -43,6 +50,77 @@ const Dish = z.object({
   steps: z.array(z.string()),
 });
 const Menu = z.object({ recipes: z.array(Dish) });
+
+function completeRecipes(text) {
+  const source = String(text || "");
+  const key = source.indexOf('"recipes"');
+  if (key < 0) return [];
+  const start = source.indexOf("[", key);
+  if (start < 0) return [];
+  const recipes = [];
+  let i = start + 1;
+  while (i < source.length) {
+    while (i < source.length && /[\s,]/.test(source[i])) i += 1;
+    if (source[i] === "]" || source[i] !== "{") break;
+    let depth = 0;
+    let inString = false;
+    let escaped = false;
+    let j = i;
+    for (; j < source.length; j += 1) {
+      const ch = source[j];
+      if (inString) {
+        if (escaped) escaped = false;
+        else if (ch === "\\") escaped = true;
+        else if (ch === '"') inString = false;
+      } else if (ch === '"') inString = true;
+      else if (ch === "{") depth += 1;
+      else if (ch === "}") {
+        depth -= 1;
+        if (depth === 0) { j += 1; break; }
+      }
+    }
+    if (depth !== 0) break;
+    try { recipes.push(JSON.parse(source.slice(i, j))); } catch { break; }
+    i = j;
+  }
+  return recipes;
+}
+
+function writeChefEvent(res, event, data) {
+  res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+}
+
+async function streamChefText(ai, body, onSnapshot, signal) {
+  const beta = ai?.beta?.messages;
+  if (beta && typeof beta.stream === "function") {
+    const stream = beta.stream(body, { signal });
+    if (signal) signal.addEventListener("abort", () => { try { stream.abort(); } catch { /* already closed */ } }, { once: true });
+    let snapshot = "";
+    if (stream && typeof stream.on === "function") {
+      stream.on("text", (delta, snap) => {
+        snapshot = typeof snap === "string" ? snap : snapshot + (typeof delta === "string" ? delta : "");
+        onSnapshot(snapshot);
+      });
+    }
+    if (typeof stream?.finalMessage === "function") {
+      const finalMessage = await stream.finalMessage();
+      if (typeof stream.finalText === "function") {
+        const text = await stream.finalText();
+        if (text && text !== snapshot) onSnapshot(text);
+      }
+      return { stop: finalMessage?.stop_reason || "end_turn" };
+    }
+  }
+  if (beta && typeof beta.parse === "function") {
+    const response = await beta.parse(body, { signal });
+    if (response?.stop_reason === "refusal") return { stop: "refusal" };
+    const recipes = response?.parsed_output?.recipes;
+    if (!Array.isArray(recipes)) return { stop: "bad_output" };
+    onSnapshot(JSON.stringify({ recipes }));
+    return { stop: response.stop_reason || "end_turn" };
+  }
+  throw new Error("Chef client has no stream or parse.");
+}
 
 const SYSTEM = "You are Chef Claude, the friendly cooking assistant inside Larder, a home pantry app. " +
   "You suggest practical home recipes built from what the household already has, written for a US kitchen " +
@@ -602,15 +680,97 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     next();
   }
 
+  function prepareStoredItem(previous, incoming) {
+    const name = text(incoming?.name || previous?.name);
+    if (!name) return { error: "Name the food." };
+    const opened = incoming?.opened != null ? !!incoming.opened : !!previous?.opened;
+    const tags = incoming?.categories_tags || previous?.categories_tags;
+    const info = StorageRules.describe(name, { opened, category: incoming?.category || previous?.category, tags });
+    const location = incoming?.location || previous?.location || info.location;
+    if (!AREAS_OK(info, location)) return { error: StorageRules.storageMessage(name, location) };
+    const { id: _id, addedBy: _by, ...rest } = incoming || {};
+    const next = { ...(previous || {}), ...rest, name, category: info.category, location, opened, storageFlag: info.flag || "" };
+    if (!previous && !rest.expires) {
+      const extra = location === "freezer" ? info.freezerDays : 0;
+      next.expires = StorageRules.addDays(null, info.life + extra);
+      if (extra) next.storageTag = "frozen on " + StorageRules.today();
+    }
+    return { item: StorageRules.withFreezerMove(previous, next) };
+  }
+
+  function prepareShopLine(doc) {
+    const info = StorageRules.describe(doc?.name, { opened: !!doc?.opened, category: doc?.category, tags: doc?.categories_tags });
+    const location = info.areas.includes(doc?.location) ? doc.location : info.location;
+    return { ...doc, category: info.category, location, storageFlag: info.flag || "" };
+  }
+
+  function annotateKitchen(kitchen) {
+    let changed = false;
+    for (const item of kitchen.items) {
+      if (item.category) continue;
+      const info = StorageRules.describe(item.name, { opened: !!item.opened, tags: item.categories_tags });
+      item.category = info.category;
+      item.storageFlag = info.areas.includes(item.location) ? (info.flag || item.storageFlag || "") : "check storage";
+      changed = true;
+    }
+    for (const line of kitchen.shop) {
+      if (line.category && line.location) continue;
+      const info = StorageRules.describe(line.name, { opened: !!line.opened, category: line.category, tags: line.categories_tags });
+      if (!line.category) line.category = info.category;
+      if (!info.areas.includes(line.location)) line.location = info.location;
+      changed = true;
+    }
+    return changed;
+  }
+
+  async function migrateStorageRules() {
+    for (const folder of ["users", "households"]) {
+      let names = [];
+      try { names = await readdir(path.join(dataDir, folder)); } catch { names = []; }
+      for (const name of names) {
+        if (!name.endsWith(".json")) continue;
+        const id = name.slice(0, -5);
+        const kitchen = folder === "users" ? await readKitchen(id) : await readHouseholdKitchen(id);
+        if (!annotateKitchen(kitchen)) continue;
+        if (folder === "users") await writeKitchen(id, kitchen);
+        else await writeHouseholdKitchen(id, kitchen);
+      }
+    }
+  }
+
   const admin = await seedAdmin();
   await migrateLegacy(admin);
   await seedTestUser();
+  await migrateStorageRules();
 
   const app = express();
   app.use(express.json({ limit: "8mb" }));
 
+  function AREAS_OK(info, location) {
+    return info.areas.includes(location);
+  }
+
   app.get("/", (req, res) => res.sendFile(path.join(here, "index.html")));
   app.get("/index.html", (req, res) => res.sendFile(path.join(here, "index.html")));
+  app.get("/storage-rules.js", (req, res) => {
+    res.type("application/javascript");
+    res.sendFile(path.join(here, "storage-rules.js"));
+  });
+  app.get("/manifest.webmanifest", (req, res) => {
+    res.type("application/manifest+json");
+    res.sendFile(path.join(here, "manifest.webmanifest"));
+  });
+  app.get("/sw.js", (req, res) => {
+    res.setHeader("Cache-Control", "no-cache");
+    res.type("application/javascript");
+    res.sendFile(path.join(here, "sw.js"));
+  });
+  app.get("/icons/:file", (req, res) => {
+    const file = path.basename(req.params.file);
+    if (!/^icon-\d+\.png$/.test(file)) return res.status(404).end();
+    res.type("image/png");
+    res.sendFile(path.join(here, "icons", file));
+  });
 
   app.get("/api/health", (req, res) => {
     res.json({ app: "larder", chef: Boolean(process.env.ANTHROPIC_API_KEY) });
@@ -1033,36 +1193,74 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     }
     const rules = await dietaryRules(req.user);
     const fullPrompt = rules ? prompt + "\n\n" + rules : prompt;
+    const ac = new AbortController();
+    const timer = setTimeout(() => ac.abort(Object.assign(new Error("timeout"), { name: "TimeoutError" })), 50000);
+    let started = false;
+    let sent = 0;
+    const onClose = () => { if (!res.writableEnded) ac.abort(); };
+    res.on("close", onClose);
+    const begin = () => {
+      if (started) return;
+      started = true;
+      res.status(200);
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      if (typeof res.flushHeaders === "function") res.flushHeaders();
+    };
+    const fail = (status, code, error) => {
+      if (started) {
+        writeChefEvent(res, "error", { message: error, retry: code !== "cancelled" });
+        if (!res.writableEnded) res.end();
+        return;
+      }
+      res.status(status).json({ code, error });
+    };
     try {
-      const response = await (options.chef || getClient()).beta.messages.parse({
+      const outcome = await streamChefText(options.chef || getClient(), {
         model: MODEL,
-        max_tokens: 16000,
+        max_tokens: CHEF_MAX_TOKENS,
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
-        output_config: { effort: "medium", format: betaZodOutputFormat(Menu) },
+        output_config: { format: betaZodOutputFormat(Menu) },
         system: SYSTEM,
         messages: [{ role: "user", content: fullPrompt }],
-      });
-      if (response.stop_reason === "refusal") {
-        return res.status(422).json({ code: "refused", error: "Chef Claude can't help with that request. Try rewording it." });
-      }
-      if (!response.parsed_output) {
-        return res.status(502).json({ code: "bad_output", error: "Chef Claude's answer was incomplete. Try again." });
-      }
-      res.json(response.parsed_output);
+      }, (snapshot) => {
+        const recipes = completeRecipes(snapshot);
+        if (recipes.length <= sent) return;
+        begin();
+        while (sent < recipes.length) {
+          writeChefEvent(res, "dish", recipes[sent]);
+          sent += 1;
+        }
+      }, ac.signal);
+      if (outcome.stop === "refusal") return fail(422, "refused", "Chef Claude can't help with that request. Try rewording it.");
+      if (outcome.stop === "bad_output" && !sent) return fail(502, "bad_output", "Chef Claude's answer was incomplete. Try again.");
+      begin();
+      writeChefEvent(res, "done", { count: sent });
+      res.end();
     } catch (err) {
+      const timedOut = ac.signal.aborted && ac.signal.reason?.name === "TimeoutError";
+      const cancelled = ac.signal.aborted && !timedOut;
+      if (cancelled && res.writableEnded) return;
+      if (timedOut) return fail(504, "timeout", "Chef Claude took too long. Try again.");
+      if (cancelled) return fail(499, "cancelled", "Chef Claude stopped.");
       if (err instanceof Anthropic.AuthenticationError) {
-        return res.status(401).json({ code: "no_key", error: "Your Anthropic API key was rejected. Check ANTHROPIC_API_KEY in .env." });
+        return fail(401, "no_key", "Your Anthropic API key was rejected. Check ANTHROPIC_API_KEY in .env.");
       }
       if (err instanceof Anthropic.RateLimitError) {
-        return res.status(429).json({ code: "rate_limited", error: "Too many requests. Try again in a minute." });
+        return fail(429, "rate_limited", "Too many requests. Try again in a minute.");
       }
       if (err instanceof Anthropic.APIError) {
         console.error("Claude API error", err.status, err.message);
-        return res.status(502).json({ code: "api_error", error: `Claude API error (${err.status ?? "network"}).` });
+        return fail(502, "api_error", `Claude API error (${err.status ?? "network"}).`);
       }
       console.error(err);
-      res.status(500).json({ code: "error", error: "Something went wrong on the server." });
+      fail(500, "error", "Something went wrong on the server.");
+    } finally {
+      clearTimeout(timer);
+      res.off("close", onClose);
     }
   });
 
@@ -1093,7 +1291,12 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
       });
       const check = ReceiptList.safeParse(response?.parsed_output?.items);
       if (!check.success) return res.status(502).json({ error: "That photo couldn't be read." });
-      res.json({ items: check.data.filter((row) => !isNonFoodLine(row.name)) });
+      const items = check.data.filter((row) => !isNonFoodLine(row.name)).map((row) => {
+        const info = StorageRules.describe(row.name, {});
+        const storage = info.areas.includes(row.storage) ? row.storage : info.location;
+        return { ...row, storage, category: info.category, ...(info.flag ? { storageFlag: info.flag } : {}) };
+      });
+      res.json({ items });
     } catch (err) {
       console.error("Receipt read failed", err.message);
       res.status(502).json({ error: "That photo couldn't be read." });
@@ -1207,6 +1410,102 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     res.json({ ok: true });
   });
 
+  const classCache = new Map();
+  const categoryIds = StorageRules.CATEGORIES.map((cat) => cat.id);
+
+  app.post("/api/storage/classify", async (req, res) => {
+    const name = text(req.body?.name);
+    if (!name) return res.status(400).json({ message: "Name the food." });
+    const tags = Array.isArray(req.body?.categories_tags) ? req.body.categories_tags : [];
+    const opened = !!req.body?.opened;
+    const chosen = categoryIds.includes(req.body?.category) ? req.body.category : "";
+    const local = StorageRules.describe(name, { tags, opened, category: chosen });
+    if (local.source !== "unknown") return res.json(local);
+    const key = StorageRules.normName(name);
+    if (classCache.has(key)) return res.json(classCache.get(key));
+    if (!process.env.ANTHROPIC_API_KEY && !options.chef) {
+      classCache.set(key, local);
+      return res.json(local);
+    }
+    try {
+      const CategoryPick = z.object({ category: z.string() });
+      const response = await (options.chef || getClient()).beta.messages.parse({
+        model: MODEL,
+        max_tokens: 200,
+        betas: ["server-side-fallback-2026-07-01"],
+        fallbacks: "default",
+        output_config: { format: betaZodOutputFormat(CategoryPick) },
+        messages: [{
+          role: "user",
+          content: "Classify this grocery item into one category id: " + categoryIds.join(", ") + ". Item: " + name + ". JSON only: {\"category\":\"...\"}.",
+        }],
+      });
+      const raw = response?.parsed_output?.category;
+      const picked = categoryIds.includes(raw) ? raw : "";
+      const info = picked ? { ...StorageRules.describe(name, { opened, category: picked }), source: "chef" } : local;
+      classCache.set(key, info);
+      res.json(info);
+    } catch (err) {
+      console.error("Storage classify failed", err.message);
+      classCache.set(key, local);
+      res.json(local);
+    }
+  });
+
+  const shopUndos = new Map();
+
+  app.post("/api/shop/buy", async (req, res) => {
+    const slot = await collectionKitchen(req.user, "items");
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.map(String) : null;
+    const buying = slot.kitchen.shop.filter((line) => (ids ? ids.includes(String(line.id)) : !!line.bought));
+    const before = {
+      items: slot.kitchen.items.map((item) => ({ ...item })),
+      shop: slot.kitchen.shop.map((line) => ({ ...line })),
+    };
+    const counts = { fridge: 0, pantry: 0, freezer: 0 };
+    for (const line of buying) {
+      const placed = prepareShopLine(line);
+      const unit = placed.unit || "pc";
+      const qty = Number(placed.qty) > 0 ? Number(placed.qty) : 1;
+      const same = slot.kitchen.items.find((item) => item.location === placed.location && StorageRules.normName(item.name) === StorageRules.normName(placed.name) && (item.unit || "") === unit);
+      if (same) {
+        same.qty = Math.round((Number(same.qty) + qty) * 1000) / 1000;
+        same.fullQty = Math.max(same.qty, Number(same.fullQty) || 0);
+        if (!same.category) same.category = placed.category;
+      } else {
+        slot.kitchen.items.push({
+          id: randomUUID(),
+          name: placed.name,
+          qty,
+          fullQty: qty,
+          unit,
+          location: placed.location,
+          category: placed.category,
+          storageFlag: placed.storageFlag || "",
+          expires: StorageRules.useByPlan(placed.name, { category: placed.category, location: placed.location, opened: placed.opened }).date,
+          addedAt: Date.now(),
+        });
+      }
+      counts[placed.location] = (counts[placed.location] || 0) + 1;
+    }
+    const boughtIds = new Set(buying.map((line) => String(line.id)));
+    slot.kitchen.shop = slot.kitchen.shop.filter((line) => !boughtIds.has(String(line.id)));
+    await slot.save();
+    if (buying.length) shopUndos.set(String(req.user.id), before);
+    res.json({ counts, message: StorageRules.boughtSummary(counts) });
+  });
+
+  app.post("/api/shop/buy/undo", async (req, res) => {
+    const snap = shopUndos.get(String(req.user.id));
+    if (!snap) return res.status(404).json({ message: "Nothing to undo." });
+    const slot = await collectionKitchen(req.user, "items");
+    slot.kitchen.items = snap.items;
+    slot.kitchen.shop = snap.shop;
+    await slot.save();
+    shopUndos.delete(String(req.user.id));
+    res.json({ ok: true });
+  });
+
   app.post("/api/items/:id/discard", async (req, res) => {
     const reason = req.body?.reason;
     if (!["used", "threw", "other"].includes(reason)) return res.status(400).json({ message: "Pick why this food is leaving." });
@@ -1242,7 +1541,13 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     if (!isPlainObject(req.body)) return res.status(400).json({ error: "Send a JSON object." });
     const slot = await collectionKitchen(req.user, col);
     const doc = { ...req.body, id: safeId(req.body.id) || randomUUID() };
-    if (col === "items" && slot.shared) doc.addedBy = req.user.fName;
+    if (col === "items") {
+      const prepared = prepareStoredItem(null, doc);
+      if (prepared.error) return res.status(400).json({ message: prepared.error });
+      Object.assign(doc, prepared.item, { id: doc.id });
+      if (slot.shared) doc.addedBy = req.user.fName;
+    }
+    if (col === "shop") Object.assign(doc, prepareShopLine(doc), { id: doc.id });
     slot.kitchen[col] = slot.kitchen[col].filter((d) => d.id !== doc.id);
     slot.kitchen[col].push(doc);
     await slot.save();
@@ -1257,7 +1562,13 @@ export async function createApp(dataDir = path.join(here, "data"), options = {})
     const doc = slot.kitchen[col].find((d) => d.id === id);
     if (!doc) return res.status(404).json({ error: "Not found." });
     const { id: _ignored, addedBy: _by, ...changes } = req.body;
-    Object.assign(doc, changes);
+    if (col === "items") {
+      const prepared = prepareStoredItem(doc, { ...doc, ...changes });
+      if (prepared.error) return res.status(400).json({ message: prepared.error });
+      const keepId = doc.id;
+      for (const key of Object.keys(doc)) if (key !== "id") delete doc[key];
+      Object.assign(doc, prepared.item, { id: keepId });
+    } else Object.assign(doc, changes);
     await slot.save();
     res.json(doc);
   });

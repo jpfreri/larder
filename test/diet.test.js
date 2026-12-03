@@ -37,3 +37,23 @@ test("dietary profile is included in the chef prompt", async () => {
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test("chef streams each finished dish", async () => {
+  const dish = { title: "Rice soup", ingredients: [{ name: "Rice", grams_per_serving: 100 }] };
+  const chef = { beta: { messages: { parse: async () => ({ parsed_output: { recipes: [dish] } }) } } };
+  const dir = await mkdtemp(path.join(os.tmpdir(), "larder-chef-"));
+  const app = await createApp(dir, { chef });
+  try {
+    const ada = await request(app).post("/api/auth/register").send({
+      fName: "Ada", lName: "Lovelace", email: "ada@example.com", username: "ada", password: "pantry-key", confirmPassword: "pantry-key",
+    });
+    const res = await request(app).post("/api/chef").set({ Authorization: "Bearer " + ada.body.token }).send({ prompt: "Make dinner" });
+    assert.equal(res.status, 200);
+    assert.match(res.headers["content-type"], /text\/event-stream/);
+    assert.match(res.text, /event: dish/);
+    assert.match(res.text, /Rice soup/);
+    assert.match(res.text, /event: done/);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
